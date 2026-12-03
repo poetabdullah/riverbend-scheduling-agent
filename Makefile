@@ -25,8 +25,10 @@ lock-check:
 
 # Network access required (vulnerability database). Run by the audit CI job.
 audit:
-	uv export --locked --no-dev --no-emit-project --format requirements-txt -o /dev/stdout \
-	  | uv run pip-audit --requirement /dev/stdin --no-deps --disable-pip --progress-spinner off
+	@req=$$(mktemp) && trap 'rm -f $$req' EXIT && \
+	uv export --locked --no-dev --no-emit-project --format requirements-txt -o $$req && \
+	test -s $$req && \
+	uv run pip-audit --requirement $$req --no-deps --disable-pip --progress-spinner off
 
 live-evals:
 	mkdir -p test-results/live
