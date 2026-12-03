@@ -1,7 +1,7 @@
 # Local and CI run the same targets. `make ci` is exactly what CI runs, in the same order.
-.PHONY: ci format-check lint typecheck test live-evals
+.PHONY: ci format-check lint typecheck test lock-check audit live-evals
 
-ci: format-check lint typecheck test
+ci: format-check lint typecheck test lock-check
 
 format-check:
 	uv run ruff format --check .
@@ -18,6 +18,15 @@ test:
 	  --junitxml=test-results/junit.xml \
 	  --cov --cov-report=xml:test-results/coverage.xml --cov-report=term
 	uv run coverage report > test-results/coverage-summary.txt
+
+lock-check:
+	uv lock --check
+	uv sync --locked
+
+# Network access required (vulnerability database). Run by the audit CI job.
+audit:
+	uv export --locked --no-dev --no-emit-project --format requirements-txt -o /dev/stdout \
+	  | uv run pip-audit --requirement /dev/stdin --no-deps --disable-pip --progress-spinner off
 
 live-evals:
 	mkdir -p test-results/live
