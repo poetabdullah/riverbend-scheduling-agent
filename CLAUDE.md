@@ -1,6 +1,6 @@
 # Riverbend Scheduling Agent
 
-Patient-facing text scheduling assistant for a fictional hospital: a mock scheduling API plus an LLM agent (CLI now, voice in Part 2, same agent core). Python 3.12, uv, FastAPI + Pydantic v2, httpx, Anthropic SDK, pytest, ruff, mypy --strict.
+Patient-facing text scheduling assistant for a fictional hospital: a mock scheduling API plus an LLM agent (CLI now, voice in Part 2, same agent core). Python 3.15 (3.14 supported), uv, FastAPI + Pydantic v2, httpx, Anthropic SDK, pytest, ruff, mypy --strict.
 
 ## Source of truth
 - **`docs/REQUIREMENTS.md`** is the only spec. Cite rows by ID ("enforce R-14"). Do not look for or reconstruct the original brief.
@@ -34,8 +34,16 @@ Run command for the CLI: TODO until the CLI exists (keep README in sync).
 - No lockout of records, no enumeration (R-101, R-38). Never log name, DOB and code together (R-55).
 - One time zone from the seed, tz-aware datetimes, injectable clock (R-58, R-60, R-103).
 
-## Workflow
-explore, plan, test first where practical, implement, `/verify`, small commit. Done means `/verify` is green. Update the Enforced in and Test columns of the REQUIREMENTS rows you touch. Commit only when asked.
+## Workflow (all changes go through pull requests; `scripts/check_conventions.py` enforces the formats)
+- Never push to main, merge a PR, or use `--no-verify`. Flow: issue (`gh issue create`, 2-4 line criteria citing R-IDs) → branch → commits → PR → green CI → user merges (rebase-merge).
+- Issue number = work item. Branch `<feature|fix|chore|docs|ci>/<issue>-<kebab-slug>` (slug ≤40 chars). Commit and PR title `[#<issue>] <Imperative summary>` (≤72 chars); body says why.
+- One logical change per commit and every commit passes `make ci`. Never commit red. One issue per PR; body has what/why, R-IDs, test evidence, `Closes #<issue>`.
+- Before asking for merge: run the relevant reviewer agents, post their findings as one `gh pr comment`, fix blockers in new commits (no force-push after review starts).
+- Dependabot PRs are exempt from the issue-number rules.
+
+## Reports
+- Reports ≤10 lines: decisions needed (numbered), then changes (≤5 bullets), then a status line with the run URL. Plans ≤15 lines, one line per commit.
+- No restating instructions, rationale or "then I will". Don't explain what you didn't do unless it blocks something. Nothing to decide: say "No decisions needed." and stop.
 
 ## Context discipline
 - Read only the files you need. Delegate broad searches and reviews to subagents so dumps stay out of this context.

@@ -28,7 +28,16 @@
       "Bash(git push * --force*)",
       "Bash(git reset --hard *)",
       "Bash(git clean *)",
-      "Bash(rm -rf *)"
+      "Bash(rm -rf *)",
+      "Bash(git push origin main*)",
+      "Bash(git push origin HEAD:main*)",
+      "Bash(git push * main)",
+      "Bash(gh pr merge)",
+      "Bash(gh pr merge *)",
+      "Bash(git * --no-verify*)"
+    ],
+    "ask": [
+      "Bash(make live-evals*)"
     ]
   },
   "hooks": {
