@@ -108,15 +108,21 @@ def test_pull_request_mismatched_issue_in_commit() -> None:
 @pytest.mark.parametrize(
     ("branch", "actor", "exempt"),
     [
-        ("dependabot/uv/pytest-9", "", True),
-        ("ci/1-x", "dependabot[bot]", True),
+        ("dependabot/uv/pytest-9", "dependabot[bot]", True),
+        ("dependabot/uv/pytest-9", "", False),
+        ("dependabot/uv/pytest-9", "someone", False),
+        ("ci/1-x", "dependabot[bot]", False),
         ("ci/1-x", "someone", False),
-        ("dependabotx/1", "", False),
+        ("dependabotx/1", "dependabot[bot]", False),
     ],
 )
-def test_exemption(branch: str, actor: str, exempt: bool) -> None:
+def test_exemption_needs_both_branch_and_bot(branch: str, actor: str, exempt: bool) -> None:
     assert is_exempt(branch, actor) is exempt
 
 
 def test_exempt_pull_request_skips_checks() -> None:
-    assert check_pull_request("dependabot/uv/x", "Bump x", ["Bump x"]) == []
+    assert check_pull_request("dependabot/uv/x", "Bump x", ["Bump x"], "dependabot[bot]") == []
+
+
+def test_spoofed_dependabot_branch_is_still_checked() -> None:
+    assert check_pull_request("dependabot/uv/x", "whatever", ["whatever"], "someone") != []

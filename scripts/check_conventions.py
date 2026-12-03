@@ -4,7 +4,7 @@ Formats (see CLAUDE.md):
   branch   <type>/<issue>-<slug>      type in feature|fix|chore|docs|ci, slug kebab-case <= 40 chars
   subject  [#<issue>] <Imperative>    <= 72 characters; the same issue number as the branch
 
-Dependabot branches and the Dependabot bot are exempt: they cannot carry an issue number.
+Dependabot PRs (dependabot/ branch and bot author) are exempt; they cannot carry an issue number.
 """
 
 from __future__ import annotations
@@ -46,8 +46,8 @@ _IMPERATIVE_EXCEPTIONS = frozenset(
 
 
 def is_exempt(branch: str, actor: str = "") -> bool:
-    """Dependabot branches and the Dependabot actor are exempt from the issue-number rules."""
-    return branch.startswith(DEPENDABOT_PREFIX) or actor == DEPENDABOT_ACTOR
+    """Exempt only PRs that are both on a dependabot/ branch and opened by the Dependabot bot."""
+    return branch.startswith(DEPENDABOT_PREFIX) and actor == DEPENDABOT_ACTOR
 
 
 def check_branch(branch: str) -> list[str]:
