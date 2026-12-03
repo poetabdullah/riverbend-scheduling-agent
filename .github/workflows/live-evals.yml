@@ -1,0 +1,38 @@
+name: Live evals
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per scenario (k)"
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-evals-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: make live-evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_RUNS: ${{ inputs.runs }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-eval-results
+          path: test-results/live/
+          if-no-files-found: warn
