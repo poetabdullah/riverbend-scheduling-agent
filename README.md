@@ -13,27 +13,22 @@ Behaviour is specified in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md); decision
 
 ## Setup
 ```bash
-uv sync --locked
-cp .env.example .env   # then fill in ANTHROPIC_API_KEY and RIVERBEND_MODEL
+make setup            # installs dependencies and the git hooks
+cp .env.example .env  # then fill in ANTHROPIC_API_KEY and RIVERBEND_MODEL
+make ci               # lint, types, tests with coverage, build smoke test
 ```
 
 ## Run
 TODO: one command to start the CLI chat (added with the CLI).
 
 ## Test
-```bash
-make ci
-```
-Runs, in order: format check, lint, strict type-check, tests with coverage. Tests are offline and need no API key.
+`make ci` is exactly what GitHub runs. Layers, hooks and how to add tests: [docs/TESTING.md](docs/TESTING.md). Tests are offline and need no API key.
 
 ### Regenerate `test-results/`
 `make test` (or `make ci`) rewrites `test-results/junit.xml`, `coverage.xml` and `coverage-summary.txt`. Commit the folder after regenerating. CI uploads it as an artifact and never commits.
 
 ### Live evals (optional, uses your API key and costs money)
-```bash
-make live-evals
-```
-Also available as the manually triggered "Live evals" workflow.
+`make evals-live`, or the manually triggered "Live evals" workflow.
 
 ## Environment variables
 See [.env.example](.env.example). No real keys are committed.

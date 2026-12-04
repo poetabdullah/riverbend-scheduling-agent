@@ -1,16 +1,78 @@
 # Local hooks only: they call `uv run`, so tool versions come from uv.lock, same as CI.
+# Tiers: pre-commit (fast, staged files), commit-msg, pre-push (full `make ci`, as on GitHub).
 # `--no-verify` exists for humans in emergencies; Claude must never use it.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
+      - id: ruff-format
+        name: ruff format (staged)
+        entry: uv run ruff format --check
+        language: system
+        types: [python]
+      - id: ruff-check
+        name: ruff check (staged)
+        entry: uv run ruff check
+        language: system
+        types: [python]
+      - id: mypy-staged
+        name: mypy (staged files, incremental cache)
+        entry: uv run mypy
+        language: system
+        types: [python]
+      - id: branch-name
+        name: branch is <type>/<NNN>-<slug>
+        entry: uv run python scripts/check_conventions.py branch
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: lock-check
+        name: uv.lock matches pyproject
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: detect-secrets
+        name: secrets scan
+        entry: uv run detect-secrets-hook --baseline .secrets.baseline
+        language: system
+        exclude: ^(uv\.lock|\.secrets\.baseline)$
+      - id: large-files
+        name: no large files
+        entry: uv run check-added-large-files --maxkb=500
+        language: system
+      - id: private-keys
+        name: no private keys
+        entry: uv run detect-private-key
+        language: system
+      - id: no-binary
+        name: no binary files
+        entry: uv run python scripts/no_binary_files.py
+        language: system
+      - id: affected-tests
+        name: tests affected by the change (testmon)
+        entry: env HYPOTHESIS_PROFILE=dev uv run pytest --testmon -n0 -p no:randomly -q -m "not live and not smoke"
+        language: system
+        types: [python]
+        pass_filenames: false
+
       - id: commit-subject
         name: commit subject follows [NNN] Imperative summary
         entry: uv run python scripts/check_conventions.py commit-msg
         language: system
         stages: [commit-msg]
+
       - id: no-push-to-main
         name: refuse pushes to main (CI on the PR is the real gate)
         entry: uv run python scripts/no_push_to_main.py
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]
+      - id: make-ci
+        name: make ci (identical to GitHub CI)
+        entry: scripts/pre_push_ci.sh
         language: system
         always_run: true
         pass_filenames: false

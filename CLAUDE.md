@@ -10,20 +10,20 @@ Patient-facing text scheduling assistant for a fictional hospital: a mock schedu
 
 ## Commands
 ```
-uv sync --locked      # install
-make ci               # format-check, lint, typecheck, test+coverage (exactly what CI runs)
-make format-check | lint | typecheck | test   # single steps
-uv run pytest tests/path/test_x.py -k name   # targeted run while iterating
-make live-evals       # live model; costs money; manual only
+make setup            # deps + git hooks (once)
+make ci               # lock-check, lint, typecheck, test+coverage, build-smoke (exactly what CI runs)
+make fmt | lint | typecheck | test | test-fast | build-smoke | lock-check   # single steps
+uv run pytest tests/unit/test_x.py -k name -n0   # targeted run while iterating
+make evals-live       # live model; costs money; manual only (asks first)
 ```
-Run command for the CLI: TODO until the CLI exists (keep README in sync).
+Run command for the CLI: TODO until the CLI exists (keep README in sync). Test layers and gates: `docs/TESTING.md`.
 
 ## Repo map (planned paths marked *)
 - `src/riverbend/domain/`* types and state transitions (AppointmentType, Slot, Appointment, PatientIdentity, ConfirmationCode)
 - `src/riverbend/api/`* FastAPI app and business rules
 - `src/riverbend/agent/`* orchestrator, tools, API client; `src/riverbend/prompts/`* versioned system prompt
 - `src/riverbend/cli/`* text interface (voice goes beside it later)
-- `tests/` unit and agent tests; `evals/`* conversation evals; `test-results/` committed JUnit + coverage
+- `tests/{unit,property,contract,agent,evals,smoke,regression}/` one directory per layer; `test-results/` committed JUnit + coverage
 - `docs/`, `transcripts/`* (from real runs only), `ai-threads/`* (exported sessions)
 
 ## Invariants (each is a REQUIREMENTS row; the API enforces them, not the prompt)

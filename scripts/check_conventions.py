@@ -124,7 +124,9 @@ def _report(errors: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    """`check_conventions.py commit-msg FILE` (hook) or env-driven PR check (CI)."""
+    """`commit-msg FILE` and `branch` (local hooks) or the env-driven PR check (CI)."""
+    if len(argv) == 2 and argv[1] == "branch":
+        return _report(check_branch(current_branch()))
     if len(argv) == 3 and argv[1] == "commit-msg":
         with open(argv[2], encoding="utf-8") as handle:
             message = handle.read()
