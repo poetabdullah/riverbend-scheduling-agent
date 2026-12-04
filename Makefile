@@ -18,7 +18,7 @@ typecheck:
 
 test:
 	mkdir -p test-results
-	uv run pytest -m "not live" \
+	HYPOTHESIS_PROFILE=ci uv run pytest -m "not live" \
 	  --junitxml=test-results/junit.xml \
 	  --cov --cov-report=xml:test-results/coverage.xml --cov-report=term
 	uv run coverage report > test-results/coverage-summary.txt
