@@ -1,5 +1,13 @@
-Name                        Stmts   Miss  Cover   Missing
----------------------------------------------------------
-src/riverbend/__init__.py       0      0   100%
----------------------------------------------------------
-TOTAL                           0      0   100%
+Name                              Stmts   Miss Branch BrPart  Cover   Missing
+-----------------------------------------------------------------------------
+src/riverbend/__init__.py             0      0      0      0   100%
+src/riverbend/__main__.py             3      3      0      0     0%   1-5
+src/riverbend/api/__init__.py         0      0      0      0   100%
+src/riverbend/api/app.py             10      0      0      0   100%
+src/riverbend/cli.py                 11      0      0      0   100%
+src/riverbend/clock.py               15      0      2      0   100%
+src/riverbend/evals/__init__.py       0      0      0      0   100%
+src/riverbend/evals/cassette.py      20      0      2      0   100%
+src/riverbend/evals/stats.py         35      0      6      0   100%
+-----------------------------------------------------------------------------
+TOTAL                                94      3     10      0    97%

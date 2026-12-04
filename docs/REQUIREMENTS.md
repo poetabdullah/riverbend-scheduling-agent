@@ -22,11 +22,11 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 |---|---|---|---|---|---|
 | R-12 | Agent offers only slots returned by the availability API. | Assignment §Rules | stated | TBD | TBD |
 | R-13 | Availability returns only open slots of the requested type inside the range, on the 15-minute grid anchored to each day's opening, each fitting the type's duration, with no buffer between appointments. | Assignment §Rules; Clarification C-11; A-06 | decided | TBD | TBD |
-| R-14 | API rejects a booking when the slot is already at SLOT_CAPACITY (default 1), and rejects overlapping active appointments for the same patient (back-to-back allowed). | Assignment §Rules; Clarification C-10; A-06 | decided | TBD | TBD |
+| R-14 | API rejects a booking when any instant of the requested interval is already at SLOT_CAPACITY (default 1) active appointments, whatever their types or durations, using one shared function for availability and booking; it also rejects overlapping active appointments for the same patient (back-to-back allowed). Capacity and overlap checks run in one critical section, and a rescheduled appointment is excluded from both checks against itself. An overlap rejection on book returns the same error as slot-unavailable. | Assignment §Rules; Clarification C-10; A-06 | decided | TBD | TBD |
 | R-15 | API rejects slots that start in the past, within MIN_NOTICE_MINUTES (default 60) of now, or beyond BOOKING_WINDOW_DAYS (default 60) ahead. | Assignment §Rules; Clarification C-11; A-06 | decided | TBD | TBD |
 | R-16 | API rejects slots outside that weekday's office hours or on a seed closed date; a slot ending exactly at closing time is allowed. | Assignment §Rules; Seed:officeHours; A-06 | decided | TBD | TBD |
 | R-18 | API rejects a reschedule that changes the appointment type, and the agent tells the patient this means cancel plus a new booking. | Assignment §Rules | stated | TBD | TBD |
-| R-21 | Reschedule may target any open same-type slot, including the same day, and is atomic: the original is kept until the new slot is secured. | Clarification C-09; A-05 | decided | TBD | TBD |
+| R-21 | Reschedule may target any open same-type slot, including the same day and a slot overlapping the original, and is atomic: the original is kept until the new slot is secured. | Clarification C-09; A-05 | decided | TBD | TBD |
 | R-22 | When a patient has multiple upcoming appointments, the agent asks which one and never picks. | Clarification C-10; A-05 | decided | TBD | TBD |
 | R-103 | All datetimes are timezone-aware ISO-8601 with offset in the seed's zone, correct across DST, and every read of "now" goes through an injectable clock. | Assignment §Rules; Clarification C-16; Seed:hospital.timeZone; A-07 | decided | TBD | TBD |
 
@@ -34,23 +34,23 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
-| R-91 | Status is booked, confirmed or cancelled; allowed transitions are booked to confirmed and booked or confirmed to cancelled; rescheduling a confirmed appointment resets it to booked; nothing leaves cancelled; any other transition returns a stable error code. | Decision; A-05 | decided | TBD | TBD |
+| R-91 | Status is booked, confirmed or cancelled; allowed transitions are booked to confirmed, booked or confirmed to cancelled, and confirmed to booked by reschedule only; nothing leaves cancelled; any other transition returns a stable error code. | Decision; A-05 | decided | TBD | TBD |
 | R-94 | Cancel sets status to cancelled, keeps the record for audit, and frees the slot immediately. | Decision; A-05 | decided | TBD | TBD |
 | R-95 | The confirmation code is unchanged by a reschedule and cannot modify a cancelled appointment. | Decision; A-05 | decided | TBD | TBD |
-| R-97 | Preparing an action does not hold the slot; commit re-checks availability atomically, and if the slot was taken returns a stable error so the agent offers fresh API slots. | Decision; A-04 | decided | TBD | TBD |
+| R-97 | Preparing an action does not hold the slot; commit re-checks availability atomically, and if the slot was taken returns a stable error so the agent offers fresh API slots. Commit is idempotent: the payload hash is its key, and a replayed commit returns the original result. | Decision; A-04 | decided | TBD | TBD |
 
 ## Verification and confirmation
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
 | R-28 | Before booking, cancelling, rescheduling or confirming, the agent reads the details back and gets an explicit yes (one prepare/commit path for all four). | Assignment §Rules; Clarification C-08; A-04 | decided | TBD | TBD |
-| R-31 | The orchestrator accepts a commit only if a pending prepare exists, the commit payload hash equals the prepared payload hash, a user turn followed the prepare, and that turn passes is_explicit_affirmation(). | Decision; A-04 | decided | TBD | TBD |
+| R-31 | The orchestrator accepts a commit only if a pending prepare exists, the commit payload hash equals the prepared payload hash, the first user turn after the latest prepare passes is_explicit_affirmation(), and the prepare has not expired (TTL no longer than the grant TTL). A new prepare or a change of topic discards the pending one; on expiry the agent re-verifies and re-reads the details. | Decision; A-04 | decided | TBD | TBD |
 | R-106 | is_explicit_affirmation() accepts only a short allowlist of affirmations, rejects text containing a negation, hedge, change word or new date/time, and an ambiguous reply makes the agent re-ask. | Decision; A-04 | decided | TBD | TBD |
 | R-32 | Before cancelling, rescheduling or confirming, the patient is verified by name plus date of birth, or by confirmation code. | Assignment §Rules; Clarification C-08; A-04 | decided | TBD | TBD |
 | R-34 | A confirmation code alone is sufficient verification, and it unlocks only the appointment it belongs to. | Clarification C-06; A-01 | decided | TBD | TBD |
-| R-36 | Name plus date of birth matches after trimming and case-folding the name with an exact date of birth, and must resolve to exactly one patient. | Clarification C-06; A-01 | decided | TBD | TBD |
-| R-37 | After 3 consecutive failed verifications in a session (id sent as a request header) the API refuses further verification for that session and the agent offers handoff; no record or appointment is ever locked. | Clarification C-07; A-02 | decided | TBD | TBD |
-| R-107 | More than the configured number of failed verifications per minute across all sessions makes the API back off. | Clarification C-07; A-02 | decided | TBD | TBD |
+| R-36 | Name plus date of birth matches after trimming and case-folding the name with an exact date of birth, The patient key is name plus date of birth; if it matches several appointments the agent asks which one, and records are never merged or split by identity. Ambiguous, not-found and wrong-details responses are byte-identical. | Clarification C-06; A-01 | decided | TBD | TBD |
+| R-37 | After 3 failed verifications in a session (id sent as a request header) the API refuses further verification for that session and the agent offers handoff; the count is cumulative, so a success does not reset it; no record or appointment is ever locked. | Clarification C-07; A-02 | decided | TBD | TBD |
+| R-107 | More than the configured number (default 10) of failed verifications per minute across all sessions makes the API add a progressive delay to further verification attempts, never a refusal, and sessions already holding a grant are unaffected. | Clarification C-07; A-02 | decided | TBD | TBD |
 | R-38 | Not-found and wrong-details responses are identical. | Clarification C-07; A-02 | decided | TBD | TBD |
 | R-108 | Appointment ids are UUIDv4; a successful verification returns a short-lived session-scoped grant listing the ids it unlocks, and any route returning or changing PII without a covering grant returns the same 404 as not found. | Decision; A-02 | decided | TBD | TBD |
 | R-40 | Booking captures the patient's name and date of birth and returns a confirmation code. | Assignment §Rules, §API | stated | TBD | TBD |
