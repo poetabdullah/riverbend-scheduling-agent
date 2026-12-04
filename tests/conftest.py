@@ -1,11 +1,18 @@
 """Suite-wide guards: layers by directory, offline by default, no real clock, no live model."""
 
 import os
+from collections.abc import Callable
+from datetime import date, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
 from riverbend.clock import SystemClock
+from riverbend.domain.config import ClinicConfig, load_seed
+from riverbend.domain.scheduling import slot_for
+from riverbend.domain.types import Appointment, PatientIdentity, Status
+from riverbend.domain.verification import new_confirmation_code
 
 TESTS_DIR = Path(__file__).resolve().parent
 LAYERS = {
@@ -61,3 +68,35 @@ def _no_real_clock(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("real clock used in a test; inject FixedClock instead")
 
     monkeypatch.setattr(SystemClock, "now", fail)
+
+
+@pytest.fixture(scope="session")
+def clinic() -> ClinicConfig:
+    """The seed, loaded once; tests derive hours, zone and types from it, never restate them."""
+    return load_seed(TESTS_DIR.parent / "data" / "seed.json")
+
+
+@pytest.fixture(scope="session")
+def make_appointment(clinic: ClinicConfig) -> Callable[..., Appointment]:
+    """Factory for appointments with sensible defaults; override any field by keyword."""
+
+    def build(
+        start: datetime,
+        *,
+        type_id: str | None = None,
+        name: str = "Alex Doe",
+        dob: date = date(1990, 1, 2),
+        status: Status = Status.BOOKED,
+        code: str | None = None,
+    ) -> Appointment:
+        type_id = type_id or clinic.types[0].id
+        return Appointment(
+            id=uuid4(),
+            code=code or new_confirmation_code(),
+            type_id=type_id,
+            slot=slot_for(clinic, type_id, start),
+            patient=PatientIdentity(name=name, date_of_birth=dob),
+            status=status,
+        )
+
+    return build

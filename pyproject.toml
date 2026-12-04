@@ -117,4 +117,8 @@ modules = [
     "src/riverbend/domain/verification.py",
     "src/riverbend/domain/lifecycle.py",
     "src/riverbend/domain/affirmation.py",
+    "src/riverbend/domain/knowledge.py",
+    "src/riverbend/domain/config.py",
+    "src/riverbend/domain/errors.py",
+    "src/riverbend/domain/types.py",
 ]
