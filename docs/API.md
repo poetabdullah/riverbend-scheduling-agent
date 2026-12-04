@@ -43,7 +43,7 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 | `type_change_not_allowed` | 409 | A reschedule must keep the type; cancel and book instead. |
 | `invalid_transition`, `appointment_in_past` | 409 | The state machine below, or the appointment has already started. |
 | `same_time` | 409 | Reschedule to the time it already has. |
-| `too_many_upcoming_appointments` | 409 | The patient holds the maximum upcoming appointments (3). Only a session that already holds a grant on that patient sees this; anyone else gets `slot_unavailable`. |
+| `too_many_upcoming_appointments` | 409 | The patient holds the maximum upcoming appointments (3). |
 | `idempotency_key_reused` | 409 | The `Idempotency-Key` was already used for a different request. |
 | `session_booking_limit` | 429 | The session made the maximum bookings (2). |
 | `session_blocked` | 429 | Three failed verifications in this session. The record is never locked. |

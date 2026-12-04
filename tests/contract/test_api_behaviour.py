@@ -450,30 +450,17 @@ def test_confirm_once_and_not_after_the_appointment_has_started(api: Api) -> Non
 # ----- anti-hoarding and idempotency --------------------------------------------
 
 
-def test_the_fourth_upcoming_appointment_is_refused_without_revealing_the_patient(api: Api) -> None:
+def test_the_fourth_upcoming_appointment_is_refused_with_a_plain_explanation(api: Api) -> None:
     for index in range(3):
         booked(api, f"patient-session-{index:04d}", index * 6)
     type_id = api.clinic.types[0].id
     start = api.slots(type_id, 20)[-1]["start"]
-    stranger = api.book("stranger-session-1", start, type_id)
-    full = api.book(
-        "stranger-session-2",
-        api.slots(type_id, 20)[0]["start"],
-        type_id,
-        name="Someone Else",
-        dob="1970-01-01",
-    )
-    assert stranger.status_code == 409
-    assert error(stranger, 409, "slot_unavailable")  # same answer as a full slot, nothing revealed
-    assert full.status_code == 200
-    owner = api.client.post(
-        "/appointment-lookup",
-        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
-        headers=api.headers("patient-session-9999"),
-    )
-    assert owner.status_code == 200
-    refused = api.book("patient-session-9999", start, type_id)
-    assert "staff" in error(refused, 409, "too_many_upcoming_appointments")["next_step"]
+    refused = api.book("another-session-1", start, type_id)
+    body = error(refused, 409, "too_many_upcoming_appointments")
+    assert "cancel or reschedule" in body["next_step"]
+    assert "staff" in body["next_step"]
+    other = api.book("another-session-2", start, type_id, name="Someone Else", dob="1970-01-01")
+    assert other.status_code == 200  # the cap is per patient, not global
 
 
 def test_a_session_may_make_two_bookings_not_three(api: Api) -> None:

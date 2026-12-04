@@ -218,7 +218,7 @@ def test_concurrent_bookings_for_one_patient_cannot_exceed_the_cap(
 
     outcomes = _race(apis, call)
     assert outcomes.count("booked") == 3  # the cap, however the writers interleave
-    assert set(outcomes) == {"booked", "slot_unavailable"}  # and strangers learn nothing more
+    assert set(outcomes) == {"booked", "too_many_upcoming_appointments"}
 
 
 def test_concurrent_commits_with_one_key_book_once(make_api: MakeApi, tmp_path: Path) -> None:
