@@ -1,5 +1,9 @@
 # Local and CI run the same targets. `make ci` is exactly what CI runs, in the same order.
-.PHONY: ci format-check lint typecheck test lock-check audit live-evals
+.PHONY: setup ci format-check lint typecheck test lock-check audit live-evals
+
+setup:
+	uv sync --locked
+	uv run pre-commit install --hook-type commit-msg --hook-type pre-push
 
 ci: format-check lint typecheck test lock-check
 

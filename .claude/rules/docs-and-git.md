@@ -15,6 +15,5 @@ paths:
 - The repo is public: no secrets, no correspondence, no assignment-page text, no real personal data (R-81).
 
 **Commits**
-- Small, one logical change each. Subject imperative, 72 characters or fewer; body explains why. History should read as a story.
+- Format and flow are in CLAUDE.md (Workflow). Small, one logical change each; body explains why.
 - Never force-push. Never commit `.env*`, `.local/`, or generated caches. `test-results/` is committed.
-- Do not commit unless asked.

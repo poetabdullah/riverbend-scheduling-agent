@@ -1,0 +1,17 @@
+# Local hooks only: they call `uv run`, so tool versions come from uv.lock, same as CI.
+# `--no-verify` exists for humans in emergencies; Claude must never use it.
+repos:
+  - repo: local
+    hooks:
+      - id: commit-subject
+        name: commit subject follows [NNN] Imperative summary
+        entry: uv run python scripts/check_conventions.py commit-msg
+        language: system
+        stages: [commit-msg]
+      - id: no-push-to-main
+        name: refuse pushes to main (CI on the PR is the real gate)
+        entry: uv run python scripts/no_push_to_main.py
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]
