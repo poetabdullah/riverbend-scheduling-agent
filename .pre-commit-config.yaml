@@ -72,7 +72,9 @@ repos:
         stages: [pre-push]
       - id: make-ci
         name: make ci (identical to GitHub CI)
-        entry: make ci
+        # make ci rewrites the tracked test-results/ (timestamps); restore it so the hook sees no
+        # modification. Regenerate and commit test-results deliberately with `make test`.
+        entry: bash -c 'make ci; rc=$?; git checkout -q -- test-results; exit $rc'
         language: system
         always_run: true
         pass_filenames: false
