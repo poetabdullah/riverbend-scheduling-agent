@@ -22,6 +22,7 @@ test:
 	  --junitxml=test-results/junit.xml \
 	  --cov --cov-report=xml:test-results/coverage.xml --cov-report=term
 	uv run coverage report > test-results/coverage-summary.txt
+	uv run python scripts/check_domain_coverage.py test-results/coverage.xml
 
 # Builds the wheel, installs it in a fresh venv, runs the CLI and the API. Needs network.
 build-smoke:

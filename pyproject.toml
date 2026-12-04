@@ -102,3 +102,14 @@ relative_files = true
 
 [tool.coverage.report]
 show_missing = true
+fail_under = 90
+
+# Modules that hold the business rules must be 100% line and branch covered (checked by
+# scripts/check_domain_coverage.py after `make test`). Modules not written yet are skipped.
+[tool.riverbend.domain-coverage]
+modules = [
+    "src/riverbend/domain/scheduling.py",
+    "src/riverbend/domain/verification.py",
+    "src/riverbend/domain/lifecycle.py",
+    "src/riverbend/domain/affirmation.py",
+]
