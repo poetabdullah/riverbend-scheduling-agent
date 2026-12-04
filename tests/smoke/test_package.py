@@ -32,7 +32,22 @@ def venv_python(tmp_path_factory: pytest.TempPathFactory) -> Path:
     wheel = next((work / "dist").glob("riverbend_scheduling_agent-*.whl"))
     run(uv, "venv", str(work / "venv"), "--python", sys.executable)
     python = work / "venv" / "bin" / "python"
-    run(uv, "pip", "install", "--python", str(python), str(wheel))
+    # Constrain dependencies to uv.lock so an upstream release cannot turn CI red by itself.
+    constraints = work / "constraints.txt"
+    run(
+        uv,
+        "export",
+        "--locked",
+        "--no-dev",
+        "--no-emit-project",
+        "--no-hashes",
+        "--format",
+        "requirements-txt",
+        "-o",
+        str(constraints),
+        cwd=ROOT,
+    )
+    run(uv, "pip", "install", "--python", str(python), "-c", str(constraints), str(wheel))
     return python
 
 
@@ -70,7 +85,7 @@ def api_url(venv_python: Path, tmp_path: Path) -> Iterator[str]:
         server.wait(timeout=10)
 
 
-def test_api_starts_and_serves_a_route(api_url: str) -> None:
+def test_api_starts_and_serves_a_route(api_url: str, tmp_path: Path) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
@@ -80,5 +95,6 @@ def test_api_starts_and_serves_a_route(api_url: str) -> None:
                 return
         except urllib.error.URLError, ConnectionError:
             if time.monotonic() > deadline:
-                raise
+                log = (tmp_path / "server.log").read_text()
+                pytest.fail(f"API did not answer {api_url}/health in 30s; server log:\n{log}")
             time.sleep(0.25)
