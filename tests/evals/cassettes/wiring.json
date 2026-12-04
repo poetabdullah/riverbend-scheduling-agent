@@ -1,0 +1,7 @@
+{
+  "scenario": "wiring",
+  "responses": [
+    {"role": "assistant", "content": "stub response one"},
+    {"role": "assistant", "content": "stub response two"}
+  ]
+}
