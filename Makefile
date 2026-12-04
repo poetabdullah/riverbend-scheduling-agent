@@ -1,11 +1,11 @@
 # Local and CI run the same targets. `make ci` is exactly what CI runs, in the same order.
-.PHONY: setup ci format-check lint typecheck test lock-check audit live-evals
+.PHONY: setup ci build-smoke format-check lint typecheck test lock-check audit live-evals
 
 setup:
 	uv sync --locked
 	uv run pre-commit install --hook-type commit-msg --hook-type pre-push
 
-ci: format-check lint typecheck test lock-check
+ci: format-check lint typecheck test lock-check build-smoke
 
 format-check:
 	uv run ruff format --check .
@@ -18,10 +18,14 @@ typecheck:
 
 test:
 	mkdir -p test-results
-	HYPOTHESIS_PROFILE=ci uv run pytest -m "not live" \
+	HYPOTHESIS_PROFILE=ci uv run pytest -m "not live and not smoke" \
 	  --junitxml=test-results/junit.xml \
 	  --cov --cov-report=xml:test-results/coverage.xml --cov-report=term
 	uv run coverage report > test-results/coverage-summary.txt
+
+# Builds the wheel, installs it in a fresh venv, runs the CLI and the API. Needs network.
+build-smoke:
+	uv run pytest tests/smoke -m smoke -n0 -p no:randomly
 
 lock-check:
 	uv lock --check

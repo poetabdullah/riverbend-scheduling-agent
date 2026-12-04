@@ -1,3 +1,7 @@
+[build-system]
+requires = ["hatchling>=1.25,<2"]
+build-backend = "hatchling.build"
+
 [project]
 name = "riverbend-scheduling-agent"
 version = "0.1.0"
@@ -11,6 +15,12 @@ dependencies = [
     "pydantic>=2.8",
     "uvicorn>=0.30",
 ]
+
+[project.scripts]
+riverbend = "riverbend.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/riverbend"]
 
 [dependency-groups]
 dev = [
@@ -36,7 +46,7 @@ mutation = ["mutmut>=3.0"]
 
 [tool.uv]
 default-groups = ["dev"]
-package = false
+package = true
 required-version = "==0.13.12"
 
 [tool.ruff]
