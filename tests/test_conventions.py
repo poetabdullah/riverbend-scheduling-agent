@@ -41,6 +41,7 @@ def test_valid_branches(branch: str) -> None:
         "feature/012-trailing-",
         "feature/012-under_score",
         "feature/abc-012",
+        "fix/\u0660\u0660\u0662-arabic-indic-digits",
         "feature/012-" + "a" * 41,
     ],
 )
@@ -142,3 +143,15 @@ def test_commit_message_checked_against_branch_number() -> None:
     assert check_commit_message("[002] Add thing", "ci/001-x") != []
     assert check_commit_message("[002] Add thing", "main") == []
     assert check_commit_message("wip", "ci/001-x") != []
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Merge branch 'main' into ci/001-x", "fixup! [001] Add thing", "squash! [001] Add thing"],
+)
+def test_working_history_commits_are_exempt(message: str) -> None:
+    assert check_commit_message(message, "ci/001-x") == []
+
+
+def test_non_ascii_digits_are_rejected_in_titles() -> None:
+    assert check_subject("[\u0660\u0660\u0662] Add thing") != []

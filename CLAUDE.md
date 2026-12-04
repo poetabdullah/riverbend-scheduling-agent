@@ -37,7 +37,7 @@ Run command for the CLI: TODO until the CLI exists (keep README in sync).
 ## Workflow (all changes go through pull requests; no GitHub issues)
 - Never push to main, merge a PR, or use `--no-verify`. Run `make setup` once: the commit-msg hook checks subjects and the pre-push hook refuses pushes to main (accident guards; CI on the PR is the real gate while the repo is private).
 - Work number NNN: 3 digits, next after the highest `[NNN]` in `git log main`. Branch `<feature|fix|chore|docs|ci>/<NNN>-<kebab-slug>` (slug ≤40 chars). PR title and every commit `[NNN] <Imperative summary>` (≤72 chars); bodies say why. CI validates branch and PR title (`scripts/check_conventions.py`); Dependabot PRs are exempt.
-- One PR per major feature or fix. Main gets one commit per PR: squash-merge only, subject = PR title. Branch commits are working history: small, each passing `make ci`, never red.
+- One PR per major feature or fix. Main gets one commit per PR: squash-merge only (a repo setting, already enabled), subject = PR title. Branch commits are working history: small, each passing `make ci`, never red.
 - PR body: what/why, R-IDs, test evidence. The user merges; wait for green CI and approval.
 - Reviews stay local: run the reviewer agents in this session and fix blockers. Never post review output to GitHub (no `gh pr comment`, no review text in PR bodies or commits).
 

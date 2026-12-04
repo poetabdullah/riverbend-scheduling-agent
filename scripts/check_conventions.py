@@ -21,9 +21,9 @@ MAX_SLUG = 40
 MAX_SUBJECT = 72
 
 BRANCH_RE = re.compile(
-    rf"^(?P<type>{'|'.join(TYPES)})/(?P<num>\d{{3}})-(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$"
+    rf"^(?P<type>{'|'.join(TYPES)})/(?P<num>[0-9]{{3}})-(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$"
 )
-SUBJECT_RE = re.compile(r"^\[(?P<num>\d{3})\] (?P<summary>\S.*)$")
+SUBJECT_RE = re.compile(r"^\[(?P<num>[0-9]{3})\] (?P<summary>\S.*)$")
 
 DEPENDABOT_PREFIX = "dependabot/"
 DEPENDABOT_ACTOR = "dependabot[bot]"
@@ -103,9 +103,18 @@ def current_branch() -> str:
     ).stdout.strip()
 
 
+_WORKING_HISTORY_PREFIXES = ("Merge ", "fixup! ", "squash! ")
+
+
 def check_commit_message(message: str, branch: str) -> list[str]:
-    """Commit-msg hook: subject format, plus the branch's number when the branch conforms."""
-    return check_subject(commit_message_subject(message), branch_number(branch), label="commit")
+    """Commit-msg hook: subject format, plus the branch's number when the branch conforms.
+
+    Merge, fixup! and squash! commits are working history that the squash merge discards.
+    """
+    subject = commit_message_subject(message)
+    if subject.startswith(_WORKING_HISTORY_PREFIXES):
+        return []
+    return check_subject(subject, branch_number(branch), label="commit")
 
 
 def _report(errors: list[str]) -> int:
