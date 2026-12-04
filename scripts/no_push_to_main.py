@@ -6,6 +6,7 @@ This is an accident guard; the CI checks on the PR are the real gate while the r
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Iterable
 
@@ -23,7 +24,13 @@ def refused_refs(lines: Iterable[str]) -> list[str]:
 
 
 def main() -> int:
-    if refused_refs(sys.stdin):
+    """Use PRE_COMMIT_REMOTE_BRANCH under the pre-commit framework, else read refs from stdin."""
+    pre_commit_ref = os.environ.get("PRE_COMMIT_REMOTE_BRANCH")
+    if pre_commit_ref is not None:
+        blocked = pre_commit_ref == PROTECTED_REF
+    else:
+        blocked = not sys.stdin.isatty() and bool(refused_refs(sys.stdin))
+    if blocked:
         print("Refusing to push to main. Push a branch and open a PR.", file=sys.stderr)
         return 1
     return 0
