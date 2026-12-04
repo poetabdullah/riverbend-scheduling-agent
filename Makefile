@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -28,6 +28,9 @@ test:
 	sed -E -i.bak 's/ hostname="[^"]*"//' test-results/junit.xml && rm -f test-results/junit.xml.bak
 	uv run coverage report > test-results/coverage-summary.txt
 	uv run python scripts/check_domain_coverage.py test-results/coverage.xml
+
+run-api:  ## serve the mock API on http://127.0.0.1:8000
+	uv run uvicorn riverbend.api.app:create_app --factory --port 8000
 
 test-fast:  ## unit + property, dev Hypothesis profile
 	HYPOTHESIS_PROFILE=dev uv run pytest -m "unit or property" -n0 -q

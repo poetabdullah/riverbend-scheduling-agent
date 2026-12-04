@@ -33,7 +33,13 @@ class ClinicConfig(Frozen):
     accepted_plans: tuple[str, ...]
     insurance_notes: str
     faq: tuple[FaqEntry, ...]
-    info: dict[str, object]
+    hospital_name: str
+    phone: str
+    address: str
+    directions: str
+    parking: str
+    public_transit: str
+    hours_notes: str
 
     @property
     def zone(self) -> ZoneInfo:
@@ -64,12 +70,19 @@ class Settings(BaseModel):
     grant_ttl_minutes: int = Field(default=15, ge=1)
     session_attempt_limit: int = Field(default=3, ge=1)
     global_failures_per_minute: int = Field(default=10, ge=1)
+    max_upcoming_per_patient: int = Field(default=3, ge=1)
+    max_bookings_per_session: int = Field(default=2, ge=1)
 
 
 def _hours(raw: dict[str, str] | None) -> DayHours | None:
     if raw is None:
         return None
     return DayHours(open=time.fromisoformat(raw["open"]), close=time.fromisoformat(raw["close"]))
+
+
+def _address_line(address: dict[str, str]) -> str:
+    street = ", ".join(part for part in (address["street"], address.get("suite")) if part)
+    return f"{street}, {address['city']}, {address['state']} {address['postalCode']}"
 
 
 def load_seed(path: Path) -> ClinicConfig:
@@ -88,5 +101,11 @@ def load_seed(path: Path) -> ClinicConfig:
         accepted_plans=tuple(seed["insurance"]["acceptedPlans"]),
         insurance_notes=seed["insurance"]["notes"],
         faq=tuple(FaqEntry(question=f["question"], answer=f["answer"]) for f in seed["faq"]),
-        info={"hospital": hospital, "officeHoursNotes": hours["notes"]},
+        hospital_name=hospital["name"],
+        phone=hospital["phone"],
+        address=_address_line(hospital["address"]),
+        directions=hospital["directions"],
+        parking=hospital["parking"],
+        public_transit=hospital["publicTransit"],
+        hours_notes=hours["notes"],
     )

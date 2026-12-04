@@ -9,10 +9,12 @@ description = "Patient-facing scheduling assistant for Riverbend General Hospita
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.13",
     "anthropic>=0.40",
     "fastapi>=0.115",
     "httpx>=0.27",
     "pydantic>=2.8",
+    "sqlalchemy>=2.0",
     "uvicorn>=0.30",
 ]
 
@@ -121,4 +123,6 @@ modules = [
     "src/riverbend/domain/config.py",
     "src/riverbend/domain/errors.py",
     "src/riverbend/domain/types.py",
+    "src/riverbend/domain/limits.py",
+    "src/riverbend/domain/display.py",
 ]

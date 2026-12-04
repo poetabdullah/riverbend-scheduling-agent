@@ -4,6 +4,8 @@ uv build -> install the wheel into a fresh venv -> import it -> run the CLI -> s
 hit one route. Needs network to install dependencies, so this layer runs via `make build-smoke`.
 """
 
+import json
+import os
 import shutil
 import socket
 import subprocess
@@ -73,8 +75,22 @@ def api_url(venv_python: Path, tmp_path: Path) -> Iterator[str]:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     server = subprocess.Popen(
-        [str(venv_python), "-I", "-m", "uvicorn", "riverbend.api.app:app", "--port", str(port)],
+        [
+            str(venv_python),
+            "-I",
+            "-m",
+            "uvicorn",
+            "riverbend.api.app:create_app",
+            "--factory",
+            "--port",
+            str(port),
+        ],
         cwd=tmp_path,
+        env={
+            **os.environ,
+            "RIVERBEND_DB_PATH": str(tmp_path / "smoke.db"),
+            "RIVERBEND_SEED_PATH": str(ROOT / "data" / "seed.json"),
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -92,9 +108,11 @@ def test_api_starts_and_serves_a_route(api_url: str, tmp_path: Path) -> None:
             with urllib.request.urlopen(f"{api_url}/health", timeout=2) as response:
                 assert response.status == 200
                 assert b'"ok"' in response.read()
-                return
+            break
         except urllib.error.URLError, ConnectionError:
             if time.monotonic() > deadline:
                 log = (tmp_path / "server.log").read_text()
                 pytest.fail(f"API did not answer {api_url}/health in 30s; server log:\n{log}")
             time.sleep(0.25)
+    with urllib.request.urlopen(f"{api_url}/appointment-types", timeout=5) as response:
+        assert len(json.loads(response.read())) == 4  # the migrated database and seed are wired

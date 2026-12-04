@@ -6,8 +6,19 @@ from datetime import datetime, timedelta
 import pytest
 
 from riverbend.domain.config import ClinicConfig
-from riverbend.domain.errors import InvalidTransitionError, TypeChangeError
-from riverbend.domain.lifecycle import Event, cancel, confirm, next_status, reschedule
+from riverbend.domain.errors import (
+    AppointmentStartedError,
+    InvalidTransitionError,
+    TypeChangeError,
+)
+from riverbend.domain.lifecycle import (
+    Event,
+    cancel,
+    confirm,
+    ensure_not_started,
+    next_status,
+    reschedule,
+)
 from riverbend.domain.scheduling import slot_for
 from riverbend.domain.types import Appointment, Status
 
@@ -86,3 +97,12 @@ def test_cancelled_appointments_cannot_be_rescheduled(
     cancelled = cancel(make_appointment(START))
     with pytest.raises(InvalidTransitionError):
         reschedule(cancelled, cancelled.type_id, cancelled.slot)
+
+
+def test_started_appointments_cannot_be_changed(make_appointment: MakeAppointment) -> None:
+    appointment = make_appointment(START)
+    ensure_not_started(appointment, START - timedelta(minutes=1))
+    for now in (START, START + timedelta(minutes=5)):
+        with pytest.raises(AppointmentStartedError) as error:
+            ensure_not_started(appointment, now)
+        assert error.value.code == "appointment_in_past"

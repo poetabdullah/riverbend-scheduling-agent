@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 
-from riverbend.domain.errors import InvalidTransitionError, TypeChangeError
+from riverbend.domain.errors import AppointmentStartedError, InvalidTransitionError, TypeChangeError
 from riverbend.domain.types import Appointment, Slot, Status
 
 
@@ -48,3 +49,9 @@ def reschedule(appointment: Appointment, type_id: str, new_slot: Slot) -> Appoin
     if type_id != appointment.type_id:
         raise TypeChangeError("rescheduling cannot change the appointment type")
     return appointment.model_copy(update={"slot": new_slot, "status": status})
+
+
+def ensure_not_started(appointment: Appointment, now: datetime) -> None:
+    """Confirm, cancel and reschedule only make sense for an appointment still in the future."""
+    if appointment.slot.start <= now:
+        raise AppointmentStartedError("the appointment has already started")

@@ -1,23 +1,28 @@
-"""Contract layer: in-process ASGI calls, schema fuzzing and the OpenAPI snapshot."""
+"""Contract layer: schema fuzzing and the OpenAPI snapshot (R-61)."""
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 
 import schemathesis
-from fastapi.testclient import TestClient
+from schemathesis.specs.openapi.checks import positive_data_acceptance
 
-from riverbend.api.app import app
+from riverbend.api.app import create_app
+from riverbend.clock import FixedClock
+from riverbend.domain.config import Settings
+from riverbend.storage.engine import MEMORY_URL
 
 SNAPSHOT = Path(__file__).parent / "openapi.snapshot.json"
-client = TestClient(app)
+SEED = Path(__file__).resolve().parents[2] / "data" / "seed.json"
+app = create_app(
+    db_url=MEMORY_URL,
+    clock=FixedClock(datetime.fromisoformat("2026-12-07T14:00:00+00:00")),
+    settings=Settings(),
+    seed_path=SEED,
+    sleep=lambda _seconds: None,
+)
 schema = schemathesis.openapi.from_asgi("/openapi.json", app)
-
-
-def test_health_returns_ok() -> None:
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
 
 
 def test_openapi_matches_snapshot() -> None:
@@ -35,4 +40,6 @@ def test_openapi_matches_snapshot() -> None:
 
 @schema.parametrize()
 def test_schemathesis_fuzz(case: schemathesis.Case) -> None:
-    case.call_and_validate()
+    # Appointment types are validated against the seed, not in the schema, so a schema-valid but
+    # unknown type is legitimately a 422 (the agent's own tool schema carries the enum).
+    case.call_and_validate(excluded_checks=[positive_data_acceptance])
