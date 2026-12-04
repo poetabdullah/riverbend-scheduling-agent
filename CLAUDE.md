@@ -34,12 +34,12 @@ Run command for the CLI: TODO until the CLI exists (keep README in sync).
 - No lockout of records, no enumeration (R-101, R-38). Never log name, DOB and code together (R-55).
 - One time zone from the seed, tz-aware datetimes, injectable clock (R-58, R-60, R-103).
 
-## Workflow (all changes go through pull requests; `scripts/check_conventions.py` enforces the formats)
-- Never push to main, merge a PR, or use `--no-verify`. Flow: issue (`gh issue create`, 2-4 line criteria citing R-IDs) → branch → commits → PR → green CI → user merges (rebase-merge).
-- Issue number = work item. Branch `<feature|fix|chore|docs|ci>/<issue>-<kebab-slug>` (slug ≤40 chars). Commit and PR title `[#<issue>] <Imperative summary>` (≤72 chars); body says why.
-- One logical change per commit and every commit passes `make ci`. Never commit red. One issue per PR; body has what/why, R-IDs, test evidence, `Closes #<issue>`.
-- Before asking for merge: run the relevant reviewer agents, post their findings as one `gh pr comment`, fix blockers in new commits (no force-push after review starts).
-- Dependabot PRs are exempt from the issue-number rules.
+## Workflow (all changes go through pull requests; no GitHub issues)
+- Never push to main, merge a PR, or use `--no-verify`. Run `make setup` once: the commit-msg hook checks subjects and the pre-push hook refuses pushes to main (accident guards; CI on the PR is the real gate while the repo is private).
+- Work number NNN: 3 digits, next after the highest `[NNN]` in `git log main`. Branch `<feature|fix|chore|docs|ci>/<NNN>-<kebab-slug>` (slug ≤40 chars). PR title and every commit `[NNN] <Imperative summary>` (≤72 chars); bodies say why. CI validates branch and PR title (`scripts/check_conventions.py`); Dependabot PRs are exempt.
+- One PR per major feature or fix. Main gets one commit per PR: squash-merge only, subject = PR title. Branch commits are working history: small, each passing `make ci`, never red.
+- PR body: what/why, R-IDs, test evidence. The user merges; wait for green CI and approval.
+- Reviews stay local: run the reviewer agents in this session and fix blockers. Never post review output to GitHub (no `gh pr comment`, no review text in PR bodies or commits).
 
 ## Reports
 - Reports ≤10 lines: decisions needed (numbered), then changes (≤5 bullets), then a status line with the run URL. Plans ≤15 lines, one line per commit.
