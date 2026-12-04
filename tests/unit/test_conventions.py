@@ -155,3 +155,9 @@ def test_working_history_commits_are_exempt(message: str) -> None:
 
 def test_non_ascii_digits_are_rejected_in_titles() -> None:
     assert check_subject("[\u0660\u0660\u0662] Add thing") != []
+
+
+def test_local_branch_mode_rejects_main_and_accepts_numbered_branches() -> None:
+    # main() reads the real branch; the underlying check is what the hook relies on
+    assert check_branch("main") != []
+    assert check_branch("ci/003-test-framework") == []

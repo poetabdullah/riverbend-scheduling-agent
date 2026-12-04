@@ -3,7 +3,7 @@
 
 setup:
 	uv sync --locked
-	uv run pre-commit install --hook-type commit-msg --hook-type pre-push
+	uv run pre-commit install
 
 ci: format-check lint typecheck test lock-check build-smoke
 
