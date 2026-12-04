@@ -103,6 +103,7 @@ relative_files = true
 [tool.coverage.report]
 show_missing = true
 fail_under = 90
+exclude_also = []  # default patterns only; domain pragmas are policed by check_domain_coverage
 
 # Modules that hold the business rules must be 100% line and branch covered (checked by
 # scripts/check_domain_coverage.py after `make test`). Modules not written yet are skipped.
