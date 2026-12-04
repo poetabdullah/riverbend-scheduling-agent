@@ -12,7 +12,7 @@ Automated tests are the QA. `make ci` is the only definition of "passing"; GitHu
 | smoke | `tests/smoke/` build wheel, fresh venv, CLI, API route | `make build-smoke` (needs network) | ~10s |
 | regression | `tests/regression/` one test per fixed bug | `make test` | <1s each |
 
-`make test` runs every layer except `live` and `smoke`, and writes `test-results/` (JUnit XML, coverage XML and summary). Coverage is branch coverage with a global floor of 90%, plus 100% line and branch on the domain-rules modules (`scripts/check_domain_coverage.py`; modules not written yet are skipped). `make audit` (pip-audit) is CI-only because it needs network.
+`make test` runs every layer except `live` and `smoke`, and writes `test-results/` (JUnit XML, coverage XML and summary). Coverage is branch coverage with a global floor of 90%, plus 100% line and branch on the domain-rules modules (`scripts/check_domain_coverage.py`; modules not written yet are skipped). `make hygiene` runs the secrets, private-key, large-file and binary-file checks over every tracked file (in `make ci` and as a CI job, so `--no-verify` cannot skip them). `make audit` (pip-audit) is CI-only because it needs network.
 
 **Hygiene (violations fail the suite):** sockets blocked except smoke and live; 30s timeout; random order with the seed printed; parallel with xdist; warnings are errors; strict markers; `xfail_strict`; real `now` is blocked by a fixture and ruff DTZ. A flaky test is a bug: open a work item, never add a retry.
 
@@ -20,7 +20,7 @@ Automated tests are the QA. `make ci` is the only definition of "passing"; GitHu
 
 **Re-record cassettes:** TODO until the recorder lands with the evals PR; cassettes live in `tests/evals/cassettes/`.
 
-**Live evals:** `EVAL_RUNS=5 make evals-live`, or the manual "Live evals" workflow. They cost money; never in CI.
+**Live evals:** `EVAL_RUNS=5 make evals-live` (sets `RIVERBEND_LIVE=1`; live tests skip without it), or the manual "Live evals" workflow. They cost money; never in CI.
 
 **Mutation testing:** `make mutation` (manual or weekly workflow) on the domain modules only; it skips while none exist. Record survivors as work items.
 
