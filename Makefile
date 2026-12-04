@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -47,8 +47,16 @@ audit:
 	test -s $$req && \
 	uv run pip-audit --requirement $$req --no-deps --disable-pip --progress-spinner off
 
+# Secrets, private keys, large and binary files over every tracked file (also a CI job, so a
+# commit made without the local hooks still gets scanned).
+hygiene:
+	uv run pre-commit run detect-secrets --all-files
+	uv run pre-commit run private-keys --all-files
+	uv run pre-commit run large-files --all-files
+	uv run pre-commit run no-binary --all-files
+
 # Cheapest first, same order as the CI jobs.
-ci: lock-check lint typecheck test build-smoke
+ci: lock-check hygiene lint typecheck test build-smoke
 
 # Manual only: calls the real model and costs money. Set EVAL_RUNS for k.
 evals-live:
