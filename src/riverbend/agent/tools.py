@@ -1,0 +1,511 @@
+"""The ten tools (R-134): schemas for the model and the code that runs them.
+
+Tool results are projected to the fields the model needs. Slots and appointments are opaque
+handles (s1, a1), so the model cannot invent a time or an id, and a date of birth or a full
+confirmation code never comes back after verification (R-120).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import timedelta
+from typing import Any
+
+from riverbend.agent.client import ApiClient, ApiProblem
+from riverbend.agent.dates import WhenError, parse_when
+from riverbend.agent.events import (
+    FLOW_COMPLETED,
+    FLOW_STARTED,
+    HANDOFF,
+    EventLog,
+    audit_log,
+    redact,
+)
+from riverbend.agent.state import (
+    PENDING_TTL_MINUTES,
+    AppointmentRef,
+    ConversationState,
+    Pending,
+    SlotQuery,
+    SlotRef,
+)
+from riverbend.clock import Clock
+
+CLINIC_TOPICS = (
+    "hours", "address", "directions", "parking", "phone", "public_transit", "faq",
+    "appointment_types",
+)  # fmt: skip
+HANDOFF_REASONS = (
+    "patient_request",
+    "cannot_answer",
+    "verification_blocked",
+    "urgent_no_slot",
+    "other",
+)
+MAX_DOB_LENGTH = 10
+
+
+@dataclass
+class ToolResult:
+    content: dict[str, Any]
+    is_error: bool = False
+
+    def text(self) -> str:
+        return json.dumps(self.content, separators=(",", ":"))
+
+
+def _obj(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+def tool_definitions(type_ids: list[str]) -> list[dict[str, Any]]:
+    """Strict JSON schemas. Appointment types come from the API, so the enum is never stale."""
+    type_enum = {"type": "string", "enum": type_ids, "description": "Appointment type id."}
+    slot = {"type": "string", "description": "A slot handle from find_slots, for example s2."}
+    appointment = {
+        "type": "string",
+        "description": "An appointment handle from verify_patient or a booking, for example a1.",
+    }
+    tools = [
+        (
+            "get_clinic_info",
+            "Look up one clinic fact: hours, address, directions, parking, phone, public transit, "
+            "the FAQ (what to bring, arrival time, cancellation policy) or the appointment types "
+            "with their lengths. Use it for any clinic question and to explain the types. "
+            "Never answer a clinic fact from memory. If the result lacks the answer, say you do "
+            "not know and offer request_handoff.",
+            _obj({"topic": {"type": "string", "enum": list(CLINIC_TOPICS)}}, ["topic"]),
+        ),
+        (
+            "check_insurance",
+            "Check whether the clinic accepts an insurance plan. Result 'accepted' means yes; "
+            "'clarify' means the name is close to the listed candidates, so ask which one the "
+            "patient means; 'not_listed' means the plan is not accepted. It cannot say what a "
+            "plan covers: refer coverage questions to the insurer or billing and offer a handoff.",
+            _obj(
+                {
+                    "plan": {
+                        "type": "string",
+                        "description": "The plan name as the patient said it.",
+                    }
+                },
+                ["plan"],
+            ),
+        ),
+        (
+            "find_slots",
+            "Find up to five open slots for an appointment type. Pass the patient's own words in "
+            "'when', for example 'next Tuesday afternoon' or 'after 3 on December 14'; code turns "
+            "them into dates, so never work out dates yourself. Set next_range to true, with the "
+            "same type, when none of the offered slots suit, to search the next period. Offer "
+            "only slots this tool returns. An error 'unclear_date' means ask the patient again.",
+            _obj(
+                {
+                    "type": type_enum,
+                    "when": {"type": "string", "description": "The patient's words about timing."},
+                    "next_range": {
+                        "type": "boolean",
+                        "description": "Continue after the last search.",
+                    },
+                },
+                ["type", "when", "next_range"],
+            ),
+        ),
+        (
+            "verify_patient",
+            "Verify the patient before cancelling, rescheduling or confirming. Use method 'code' "
+            "with the confirmation code, or method 'identity' with the patient's full name and "
+            "date of birth (YYYY-MM-DD). Returns the patient's appointments as handles. "
+            "'not_found' means the details did not match; it never says which part was "
+            "wrong. After "
+            "'session_blocked', stop trying and offer request_handoff.",
+            _obj(
+                {
+                    "method": {"type": "string", "enum": ["code", "identity"]},
+                    "code": {"type": ["string", "null"]},
+                    "name": {"type": ["string", "null"]},
+                    "date_of_birth": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
+                },
+                ["method", "code", "name", "date_of_birth"],
+            ),
+        ),
+        (
+            "prepare_booking",
+            "Prepare a new booking and get the read-back. Use only after the patient chose a slot "
+            "and gave the PATIENT's full name and date of birth (YYYY-MM-DD); ask first whether "
+            "the appointment is for the person typing. Nothing is booked yet: read the result "
+            "back and ask the patient to say yes. 'too_many_upcoming_appointments' means the "
+            "patient already has the maximum: say so, then offer to cancel or reschedule one "
+            "(verify first) or a handoff.",
+            _obj(
+                {
+                    "type": type_enum,
+                    "slot": slot,
+                    "name": {"type": "string"},
+                    "date_of_birth": {"type": "string", "description": "YYYY-MM-DD"},
+                },
+                ["type", "slot", "name", "date_of_birth"],
+            ),
+        ),
+        (
+            "prepare_reschedule",
+            "Prepare moving a verified patient's appointment to a slot of the SAME type. Nothing "
+            "changes yet: read the result back and ask for yes. 'type_change_not_allowed' means "
+            "the patient wants a different type, which is a cancellation plus a new booking: "
+            "say so.",
+            _obj({"appointment": appointment, "slot": slot}, ["appointment", "slot"]),
+        ),
+        (
+            "prepare_cancel",
+            "Prepare cancelling a verified patient's appointment. Nothing changes yet: read the "
+            "result back, mention the notice policy it includes, and ask for yes.",
+            _obj({"appointment": appointment}, ["appointment"]),
+        ),
+        (
+            "prepare_confirm",
+            "Prepare recording that a verified patient will attend an upcoming appointment. "
+            "Nothing changes yet: read the result back and ask for yes.",
+            _obj({"appointment": appointment}, ["appointment"]),
+        ),
+        (
+            "commit_pending",
+            "Carry out the one pending action. Call it only in the turn after the patient clearly "
+            "said yes to the read-back, with the pending_id from the prepare result. The system "
+            "refuses it otherwise; do not retry a refusal, ask the patient instead. A "
+            "'slot_unavailable' error means the slot was taken meanwhile: offer fresh slots.",
+            _obj({"pending_id": {"type": "string"}}, ["pending_id"]),
+        ),
+        (
+            "request_handoff",
+            "Hand the patient to clinic staff. Use when you cannot answer from the data, the "
+            "patient asks for a person, verification is blocked, or an urgent request has no "
+            "suitable slot. Returns a reference, the clinic phone and the hours to tell the "
+            "patient.",
+            _obj({"reason": {"type": "string", "enum": list(HANDOFF_REASONS)}}, ["reason"]),
+        ),
+    ]
+    return [
+        {"name": name, "description": text, "input_schema": schema, "strict": True}
+        for name, text, schema in tools
+    ]
+
+
+def _friendly(day: Any) -> str:
+    return f"{day:%A} {day.day} {day:%B}"
+
+
+def _availability_params(query: SlotQuery) -> list[tuple[str, str]]:
+    params = [
+        ("type", query.type_id),
+        ("from", str(query.from_date)),
+        ("to", str(query.to_date)),
+        ("limit", "5"),
+    ]
+    params += [("weekdays", day) for day in query.weekdays]
+    if query.part_of_day:
+        params.append(("part_of_day", query.part_of_day))
+    if query.after:
+        params.append(("after", query.after.strftime("%H:%M")))
+    if query.before:
+        params.append(("before", query.before.strftime("%H:%M")))
+    return params
+
+
+def _error(code: str, message: str, next_step: str) -> ToolResult:
+    return ToolResult({"code": code, "message": message, "next_step": next_step}, is_error=True)
+
+
+@dataclass
+class ToolBox:
+    client: ApiClient
+    state: ConversationState
+    clock: Clock
+    events: EventLog
+    type_names: dict[str, str]
+    sleep: Callable[[float], None] = time.sleep
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        handler = getattr(self, f"_{name}", None)
+        started = time.perf_counter()
+        if handler is None:
+            result = _error("unknown_tool", f"There is no tool named {name}.", "Use a listed tool.")
+        else:
+            try:
+                result = handler(**arguments)
+            except ApiProblem as problem:
+                if problem.code == "session_blocked":
+                    self.state.blocked = True
+                result = ToolResult(problem.as_result(), is_error=True)
+            except TypeError:
+                result = _error(
+                    "invalid_arguments",
+                    "The arguments did not match the tool.",
+                    "Check the schema.",
+                )
+        audit_log.info(
+            "tool=%s args=%s ok=%s ms=%d",
+            name,
+            redact(arguments),
+            not result.is_error,
+            (time.perf_counter() - started) * 1000,
+        )
+        return result
+
+    # ----- reference data -----------------------------------------------------
+
+    def _get_clinic_info(self, topic: str) -> ToolResult:
+        if topic == "appointment_types":
+            types = self.client.types()
+            return ToolResult(
+                {"types": [{"name": t["name"], "minutes": t["duration_minutes"]} for t in types]}
+            )
+        info = self.client.clinic_info()
+        fields = {
+            "hours": {
+                "hours": info["hours"],
+                "notes": info["hours_notes"],
+                "closed_dates": info["closed_dates"],
+            },
+            "address": {"address": info["address"]},
+            "directions": {"directions": info["directions"]},
+            "parking": {"parking": info["parking"]},
+            "phone": {"phone": info["phone"]},
+            "public_transit": {"public_transit": info["public_transit"]},
+            "faq": {"faq": info["faq"]},
+        }
+        return ToolResult(fields[topic])
+
+    def _check_insurance(self, plan: str) -> ToolResult:
+        result = self.client.insurance(plan)
+        out: dict[str, Any] = {"result": result["result"], "candidates": result["candidates"]}
+        if result["result"] == "not_listed":
+            out["notes"] = result["notes"]
+        return ToolResult(out)
+
+    def _request_handoff(self, reason: str) -> ToolResult:
+        result = self.client.handoff(reason)
+        self.events.record(HANDOFF, self.state.session_id, reason=reason)
+        return ToolResult({k: result[k] for k in ("reference", "phone", "hours")})
+
+    # ----- slots --------------------------------------------------------------
+
+    def _find_slots(self, type: str, when: str, next_range: bool) -> ToolResult:
+        last = self.state.last_query
+        if next_range and last is not None:
+            start = last.to_date + timedelta(days=1)
+            span = max(7, (last.to_date - last.from_date).days + 1)
+            query = replace(
+                last, type_id=type, from_date=start, to_date=start + timedelta(days=span - 1)
+            )
+        else:
+            try:
+                parsed = parse_when(when, self.state.today)
+            except WhenError as error:
+                return _error(
+                    "unclear_date", str(error), "Ask the patient for a clearer day or date."
+                )
+            query = SlotQuery(
+                type,
+                parsed.from_date,
+                parsed.to_date,
+                tuple(sorted(parsed.weekdays)),
+                parsed.part_of_day.value if parsed.part_of_day else None,
+                parsed.after,
+                parsed.before,
+            )
+        result = self.client.availability(_availability_params(query))
+        self.state.last_query = query
+        self.state.slots = {}
+        shown = []
+        for index, slot in enumerate(result["slots"], start=1):
+            handle = f"s{index}"
+            self.state.slots[handle] = SlotRef(handle, type, slot["start"], slot["description"])
+            shown.append({"slot": handle, "when": slot["description"]})
+        searched = _friendly(query.from_date)
+        if query.to_date != query.from_date:
+            searched += f" to {_friendly(query.to_date)}"
+        out: dict[str, Any] = {
+            "slots": shown,
+            "searched": searched,
+            "more_available": result["has_more"],
+        }
+        if not shown:
+            out["note"] = (
+                "No openings in that period. Offer to look at the next period (next_range)."
+            )
+        return ToolResult(out)
+
+    # ----- verification -------------------------------------------------------
+
+    def _verify_patient(
+        self, method: str, code: str | None, name: str | None, date_of_birth: str | None
+    ) -> ToolResult:
+        if method == "code" and code:
+            body: dict[str, Any] = {"code": code}
+        elif method == "identity" and name and date_of_birth:
+            body = {"name": name, "date_of_birth": date_of_birth}
+            self.state.identity = {"name": name, "date_of_birth": date_of_birth}
+        else:
+            return _error(
+                "invalid_arguments", "That method needs its details.", "Ask the patient for them."
+            )
+        result = self.client.lookup(body)
+        self.state.verified = True
+        shown = []
+        for item in result["appointments"]:
+            ref = self._remember(item)
+            entry = {
+                "appointment": ref.handle,
+                "type": ref.type_name,
+                "when": ref.description,
+                "status": ref.status,
+            }
+            if ref.flag:
+                entry["needs_attention"] = ref.flag
+            shown.append(entry)
+        return ToolResult({"verified": True, "appointments": shown})
+
+    def _remember(self, item: dict[str, Any]) -> AppointmentRef:
+        handle = self.state.appointment_handle(item["id"])
+        ref = AppointmentRef(
+            handle, item["id"], item["type_name"], item["description"], item["status"], item["flag"]
+        )
+        self.state.appointments[handle] = ref
+        return ref
+
+    # ----- prepare ------------------------------------------------------------
+
+    def _slot(self, handle: str) -> SlotRef | None:
+        return self.state.slots.get(handle)
+
+    def _prepare(
+        self, action: str, method: str, path: str, body: dict[str, Any] | None
+    ) -> ToolResult:
+        result = self.client.change(method, path, body, dry_run=True, key=None)
+        digest = hashlib.sha256(
+            json.dumps({"method": method, "path": path, "body": body}, sort_keys=True).encode()
+        ).hexdigest()
+        pending = Pending(
+            action, method, path, body, digest, result["summary"], self.state.turn, self.clock.now()
+        )
+        self.state.pending = pending
+        if self.state.flow is None:
+            self.state.flow = action
+            self.events.record(FLOW_STARTED, self.state.session_id, flow=action)
+        out: dict[str, Any] = {
+            "read_back": result["summary"],
+            "pending_id": pending.pending_id,
+            "instruction": "Read this back in plain words and ask the patient to say yes.",
+        }
+        if action in ("reschedule", "cancellation"):
+            policy = self._notice_policy()
+            if policy:
+                out["notice_policy"] = policy
+        return ToolResult(out)
+
+    def _notice_policy(self) -> str | None:
+        for entry in self.client.clinic_info()["faq"]:
+            if "cancel" in entry["question"].casefold():
+                return str(entry["answer"])
+        return None
+
+    def _unknown_handle(self, kind: str, handle: str) -> ToolResult:
+        step = "Call find_slots again." if kind == "slot" else "Verify the patient first."
+        return _error(
+            "unknown_handle", f"There is no {kind} {handle!r} in this conversation.", step
+        )
+
+    def _prepare_booking(self, type: str, slot: str, name: str, date_of_birth: str) -> ToolResult:
+        chosen = self._slot(slot)
+        if chosen is None:
+            return self._unknown_handle("slot", slot)
+        if chosen.type_id != type:
+            return _error(
+                "type_mismatch",
+                "That slot was found for another type.",
+                "Call find_slots for this type.",
+            )
+        self.state.identity = {"name": name, "date_of_birth": date_of_birth}
+        body = {"type": type, "start": chosen.start, "name": name, "date_of_birth": date_of_birth}
+        return self._prepare("booking", "POST", "/appointments", body)
+
+    def _prepare_reschedule(self, appointment: str, slot: str) -> ToolResult:
+        current, chosen = self.state.appointments.get(appointment), self._slot(slot)
+        if current is None:
+            return self._unknown_handle("appointment", appointment)
+        if chosen is None:
+            return self._unknown_handle("slot", slot)
+        body = {"start": chosen.start, "type": chosen.type_id}  # the API refuses a type change
+        return self._prepare("reschedule", "PATCH", f"/appointments/{current.id}", body)
+
+    def _prepare_cancel(self, appointment: str) -> ToolResult:
+        current = self.state.appointments.get(appointment)
+        if current is None:
+            return self._unknown_handle("appointment", appointment)
+        return self._prepare("cancellation", "DELETE", f"/appointments/{current.id}", None)
+
+    def _prepare_confirm(self, appointment: str) -> ToolResult:
+        current = self.state.appointments.get(appointment)
+        if current is None:
+            return self._unknown_handle("appointment", appointment)
+        return self._prepare("confirmation", "POST", f"/appointments/{current.id}/confirm", None)
+
+    # ----- commit -------------------------------------------------------------
+
+    def _refusal(self, why: str, next_step: str) -> ToolResult:
+        return _error("commit_refused", why, next_step)
+
+    def _commit_pending(self, pending_id: str) -> ToolResult:
+        pending = self.state.pending
+        if pending is None:
+            return self._refusal("There is nothing pending.", "Prepare the action first.")
+        if pending_id != pending.pending_id:
+            return self._refusal(
+                "That pending_id is not the current one.", "Use the latest prepare result."
+            )
+        if pending.prepared_turn >= self.state.turn:
+            return self._refusal(
+                "The patient has not answered the read-back yet.",
+                "Read it back and wait for their reply.",
+            )
+        if not self.state.commit_allowed:
+            return self._refusal(
+                "The patient's reply was not a clear yes.",
+                "Ask them again; prepare again if needed.",
+            )
+        if self.clock.now() - pending.prepared_at > timedelta(minutes=PENDING_TTL_MINUTES):
+            self.state.pending = None
+            return self._refusal(
+                "The prepared action expired.",
+                "Verify again if needed, then prepare and read back again.",
+            )
+        try:
+            result = self.client.change(
+                pending.method, pending.path, pending.body, dry_run=False, key=pending.payload_hash
+            )
+        except ApiProblem:
+            self.state.pending = None
+            raise
+        self.state.pending = None
+        self.state.flow = None
+        self.events.record(FLOW_COMPLETED, self.state.session_id, flow=pending.action)
+        ref = self._remember(result["appointment"])
+        out: dict[str, Any] = {
+            "done": True,
+            "appointment": ref.handle,
+            "when": ref.description,
+            "status": ref.status,
+        }
+        if result.get("code"):
+            out["confirmation_code"] = result["code"]  # the one time the full code is returned
+            self.state.verified = True
+        return ToolResult(out)

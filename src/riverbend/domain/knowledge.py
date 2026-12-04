@@ -26,10 +26,17 @@ def _fold(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _similar(first: str, second: str) -> bool:
+    return SequenceMatcher(None, first, second).ratio() >= NEAR_RATIO
+
+
 def _is_near(query: str, plan: str) -> bool:
-    return (
-        query in plan or plan in query or SequenceMatcher(None, query, plan).ratio() >= NEAR_RATIO
-    )
+    """Close enough to ask about: one contains the other, the whole names are similar, or every
+    word of the query is a close match for some word of the plan ("blu cross")."""
+    if query in plan or plan in query or _similar(query, plan):
+        return True
+    plan_words = plan.split()
+    return all(any(_similar(word, other) for other in plan_words) for word in query.split())
 
 
 def match_plan(query: str, accepted_plans: Sequence[str]) -> PlanMatch:

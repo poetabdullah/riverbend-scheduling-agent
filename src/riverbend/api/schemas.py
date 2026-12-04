@@ -97,6 +97,7 @@ class InsuranceOut(BaseModel):
 
 class ClinicInfoOut(BaseModel):
     name: str
+    time_zone: str
     phone: str
     address: str
     directions: str

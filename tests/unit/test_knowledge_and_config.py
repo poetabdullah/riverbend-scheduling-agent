@@ -24,6 +24,10 @@ def test_a_near_match_asks_instead_of_answering(clinic: ClinicConfig) -> None:
     assert any("Blue Cross" in plan for plan in result.candidates)
     assert match_plan("Aetnaa", clinic.accepted_plans).kind is MatchKind.CLARIFY
     assert match_plan("Medicaid", clinic.accepted_plans).kind is MatchKind.CLARIFY
+    typo = match_plan("blu cross", clinic.accepted_plans)
+    assert typo.kind is MatchKind.CLARIFY
+    assert any("Blue Cross" in plan for plan in typo.candidates)
+    assert match_plan("Totally Unknown Health", clinic.accepted_plans).kind is MatchKind.NOT_LISTED
 
 
 @pytest.mark.parametrize("query", ["Totally Unknown Health", "", "   "])

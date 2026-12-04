@@ -240,10 +240,15 @@
           "public_transit": {
             "title": "Public Transit",
             "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
           }
         },
         "required": [
           "name",
+          "time_zone",
           "phone",
           "address",
           "directions",

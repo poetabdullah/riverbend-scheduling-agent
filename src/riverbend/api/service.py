@@ -85,6 +85,7 @@ class Service:
         c = self.config
         return ClinicInfoOut(
             name=c.hospital_name,
+            time_zone=c.time_zone,
             phone=c.phone,
             address=c.address,
             directions=c.directions,

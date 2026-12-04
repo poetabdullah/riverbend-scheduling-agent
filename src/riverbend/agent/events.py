@@ -1,0 +1,52 @@
+"""Product events and audit entries with no PII (R-55, R-133)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+audit_log = logging.getLogger("riverbend.audit")
+event_log = logging.getLogger("riverbend.events")
+
+FLOW_STARTED = "flow_started"
+FLOW_COMPLETED = "flow_completed"
+FLOW_ABANDONED = "flow_abandoned"
+HANDOFF = "handoff"
+SAFETY_TRIGGER = "safety_trigger"
+VOICE_STYLE = "voice_style_violation"
+
+
+def initials(name: str) -> str:
+    return " ".join(f"{part[0].upper()}." for part in name.split() if part)
+
+
+def redact(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Arguments safe to log: names become initials, dates of birth and codes are masked."""
+    safe: dict[str, Any] = {}
+    for key, value in arguments.items():
+        if key == "name":
+            safe[key] = initials(str(value))
+        elif key == "date_of_birth":
+            safe[key] = "****-**-**"
+        elif key == "code":
+            safe[key] = "****"
+        else:
+            safe[key] = value
+    return safe
+
+
+@dataclass
+class EventLog:
+    """Keeps events in memory (for tests and the CLI summary) and writes them to `logging`."""
+
+    events: list[dict[str, Any]] = field(default_factory=list)
+
+    def record(self, event: str, session_id: str, **fields: Any) -> None:
+        entry = {"event": event, "session": session_id, **fields}
+        self.events.append(entry)
+        event_log.info("%s", entry)
+
+    def names(self) -> list[str]:
+        return [e["event"] for e in self.events]
