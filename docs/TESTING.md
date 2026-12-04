@@ -22,6 +22,6 @@ Automated tests are the QA. `make ci` is the only definition of "passing"; GitHu
 
 **Live evals:** `EVAL_RUNS=5 make evals-live` (sets `RIVERBEND_LIVE=1`; live tests skip without it), or the manual "Live evals" workflow. They cost money; never in CI.
 
-**Mutation testing:** `make mutation` (manual or weekly workflow) on the domain modules only; it skips while none exist. Record survivors as work items.
+**Mutation testing:** `make mutation` (manual or weekly workflow) on the domain modules only; it skips while none exist, so its first real run comes after the domain PR ([005]) and the workflow's 3.14 pin is unverified until then. Record survivors as work items.
 
 **Local gates:** `make setup` installs them. Pre-commit (staged files): ruff, mypy, branch name, lockfile, secrets, large and binary files, then affected tests via testmon. Commit-msg: subject format. Pre-push: refuse `main`, then full `make ci`. `--no-verify` exists for humans in emergencies only.
