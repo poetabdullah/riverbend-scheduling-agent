@@ -1,28 +1,36 @@
-# Local and CI run the same targets. `make ci` is exactly what CI runs, in the same order.
-.PHONY: setup ci build-smoke format-check lint typecheck test lock-check audit live-evals
+# `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
+# these same targets. All tools run through `uv run`, pinned in uv.lock.
+.PHONY: setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
-setup:
+setup:  ## install dependencies and git hooks
 	uv sync --locked
 	uv run pre-commit install
 
-ci: format-check lint typecheck test lock-check build-smoke
+fmt:  ## format and autofix
+	uv run ruff format .
+	uv run ruff check --fix .
 
 format-check:
 	uv run ruff format --check .
 
-lint:
+lint: format-check
 	uv run ruff check .
 
 typecheck:
 	uv run mypy
 
+# All layers except `live` and `smoke` (smoke has its own target). Writes test-results/.
 test:
 	mkdir -p test-results
 	HYPOTHESIS_PROFILE=ci uv run pytest -m "not live and not smoke" \
 	  --junitxml=test-results/junit.xml \
 	  --cov --cov-report=xml:test-results/coverage.xml --cov-report=term
+	sed -E -i.bak 's/ hostname="[^"]*"//' test-results/junit.xml && rm -f test-results/junit.xml.bak
 	uv run coverage report > test-results/coverage-summary.txt
 	uv run python scripts/check_domain_coverage.py test-results/coverage.xml
+
+test-fast:  ## unit + property, dev Hypothesis profile
+	HYPOTHESIS_PROFILE=dev uv run pytest -m "unit or property" -n0 -q
 
 # Builds the wheel, installs it in a fresh venv, runs the CLI and the API. Needs network.
 build-smoke:
@@ -32,14 +40,22 @@ lock-check:
 	uv lock --check
 	uv sync --locked
 
-# Network access required (vulnerability database). Run by the audit CI job.
+# CI-only (needs network for the vulnerability database); not part of `make ci`.
 audit:
 	@req=$$(mktemp) && trap 'rm -f $$req' EXIT && \
 	uv export --locked --no-dev --no-emit-project --format requirements-txt -o $$req && \
 	test -s $$req && \
 	uv run pip-audit --requirement $$req --no-deps --disable-pip --progress-spinner off
 
-live-evals:
+# Cheapest first, same order as the CI jobs.
+ci: lock-check lint typecheck test build-smoke
+
+# Manual only: calls the real model and costs money. Set EVAL_RUNS for k.
+evals-live:
 	mkdir -p test-results/live
-	uv run pytest -m live --force-enable-socket \
+	uv run pytest tests/evals -m live --force-enable-socket -n0 \
 	  --junitxml=test-results/live/junit.xml
+
+# Manual or weekly: mutation testing on the domain-rules modules only; skips while none exist.
+mutation:
+	uv run python scripts/run_mutation.py

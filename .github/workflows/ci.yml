@@ -25,7 +25,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
-      - run: make format-check
       - run: make lint
 
   typecheck:

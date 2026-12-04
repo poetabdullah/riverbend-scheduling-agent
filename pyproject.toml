@@ -106,6 +106,10 @@ fail_under = 90
 
 # Modules that hold the business rules must be 100% line and branch covered (checked by
 # scripts/check_domain_coverage.py after `make test`). Modules not written yet are skipped.
+[tool.mutmut]
+paths_to_mutate = ["src/riverbend/domain/"]
+tests_dir = ["tests/unit/", "tests/property/"]
+
 [tool.riverbend.domain-coverage]
 modules = [
     "src/riverbend/domain/scheduling.py",
