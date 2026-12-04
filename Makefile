@@ -53,7 +53,7 @@ ci: lock-check lint typecheck test build-smoke
 # Manual only: calls the real model and costs money. Set EVAL_RUNS for k.
 evals-live:
 	mkdir -p test-results/live
-	uv run pytest tests/evals -m live --force-enable-socket -n0 \
+	RIVERBEND_LIVE=1 uv run pytest tests/evals -m live --force-enable-socket -n0 \
 	  --junitxml=test-results/live/junit.xml
 
 # Manual or weekly: mutation testing on the domain-rules modules only; skips while none exist.
