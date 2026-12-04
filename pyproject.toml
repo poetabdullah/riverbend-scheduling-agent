@@ -3,7 +3,7 @@ name = "riverbend-scheduling-agent"
 version = "0.1.0"
 description = "Patient-facing scheduling assistant for Riverbend General Hospital (fictional): mock API plus text agent."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.14"
 dependencies = [
     "anthropic>=0.40",
     "fastapi>=0.115",
@@ -15,6 +15,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "mypy>=1.11",
+    "pip-audit>=2.7",
     "pytest>=8.3",
     "pytest-cov>=5.0",
     "pytest-socket>=0.7",
@@ -23,10 +24,11 @@ dev = [
 
 [tool.uv]
 package = false
+required-version = "==0.13.12"
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 extend-exclude = [".local"]
 
 [tool.ruff.lint]
@@ -34,13 +36,13 @@ select = ["E", "F", "I", "B", "UP", "SIM", "C4", "PT", "RUF"]
 
 [tool.mypy]
 strict = true
-python_version = "3.12"
-mypy_path = "src"
-files = ["src", "tests"]
+python_version = "3.14"
+mypy_path = "src:scripts"
+files = ["src", "scripts", "tests"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "scripts"]
 testpaths = ["tests"]
 # Network is disabled for every test unless it is marked `live` (see tests/conftest.py).
 addopts = "-ra --strict-markers --disable-socket --allow-unix-socket"

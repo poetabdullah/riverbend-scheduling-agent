@@ -7,7 +7,7 @@ A patient-facing text assistant for Riverbend General Hospital (fictional) that 
 Behaviour is specified in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md); decisions and reasoning are in [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
 
 ## Prerequisites
-- Python 3.12 (pinned in `.python-version`)
+- Python 3.15, with 3.14 also supported (pinned in `.python-version`)
 - [uv](https://docs.astral.sh/uv/)
 - An Anthropic API key (only to chat with the real model; tests need none)
 
