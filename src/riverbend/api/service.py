@@ -1,0 +1,454 @@
+"""Application service: every route calls one method here; all rules come from the domain layer.
+
+Writes happen inside one write transaction, so the capacity check and the insert are atomic (R-14,
+R-97). Prepare is a dry run of the same code path, which keeps read-back and commit consistent.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta
+from uuid import UUID, uuid4
+
+from riverbend.clock import Clock
+from riverbend.domain import lifecycle
+from riverbend.domain.config import ClinicConfig, Settings
+from riverbend.domain.display import describe_hours, describe_slot
+from riverbend.domain.errors import (
+    DomainError,
+    SlotUnavailableError,
+    TooManyUpcomingError,
+    UnknownAppointmentTypeError,
+)
+from riverbend.domain.knowledge import match_plan
+from riverbend.domain.limits import check_session_bookings, check_upcoming_limit
+from riverbend.domain.scheduling import (
+    SlotFilter,
+    check_slot,
+    clinic_fit_error,
+    narrow_slots,
+    open_slots,
+    slot_for,
+)
+from riverbend.domain.types import Appointment, PatientIdentity, Slot
+from riverbend.domain.verification import (
+    AttemptTracker,
+    GrantStore,
+    match_code,
+    match_identity,
+    new_confirmation_code,
+    require_match,
+)
+from riverbend.storage.repository import Store, StoredResponse, UnitOfWork
+
+from .errors import ApiError, from_domain, invalid_request, key_reused, not_found, same_time
+from .schemas import (
+    ActionOut,
+    AppointmentOut,
+    AppointmentTypeOut,
+    AvailabilityOut,
+    BookIn,
+    ClinicInfoOut,
+    HandoffOut,
+    InsuranceOut,
+    LookupIn,
+    LookupOut,
+    RescheduleIn,
+    SlotOut,
+)
+
+MAX_RANGE_DAYS = 120
+MAX_SLOTS = 20
+EARLIEST_BIRTH = date(1900, 1, 1)
+
+
+@dataclass
+class Service:
+    config: ClinicConfig
+    settings: Settings
+    store: Store
+    clock: Clock
+    grants: GrantStore
+    attempts: AttemptTracker
+    sleep: Callable[[float], None]
+
+    # ----- reference data -------------------------------------------------
+
+    def types(self) -> list[AppointmentTypeOut]:
+        return [
+            AppointmentTypeOut(id=t.id, name=t.name, duration_minutes=t.duration_minutes)
+            for t in self.config.types
+        ]
+
+    def clinic_info(self) -> ClinicInfoOut:
+        c = self.config
+        return ClinicInfoOut(
+            name=c.hospital_name,
+            phone=c.phone,
+            address=c.address,
+            directions=c.directions,
+            parking=c.parking,
+            public_transit=c.public_transit,
+            hours=describe_hours(c),
+            hours_notes=c.hours_notes,
+            closed_dates=sorted(c.closed_dates),
+            faq=[{"question": f.question, "answer": f.answer} for f in c.faq],
+        )
+
+    def insurance(self, plan: str) -> InsuranceOut:
+        result = match_plan(plan, self.config.accepted_plans)
+        return InsuranceOut(
+            result=result.kind.value,
+            candidates=list(result.candidates),
+            notes=self.config.insurance_notes,
+        )
+
+    # ----- availability ---------------------------------------------------
+
+    def availability(
+        self, type_id: str, from_date: date, to_date: date, wanted: SlotFilter
+    ) -> AvailabilityOut:
+        if to_date < from_date or (to_date - from_date).days > MAX_RANGE_DAYS:
+            raise invalid_request(f"`to` must be on or after `from`, within {MAX_RANGE_DAYS} days")
+        try:
+            self.config.type_by_id(type_id)
+            with self.store.begin(write=False) as uow:
+                zone = self.config.zone
+                start = datetime.combine(from_date, time.min, tzinfo=zone)
+                end = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=zone)
+                booked = uow.active_between(start, end)
+            slots = open_slots(
+                self.config, self.settings, type_id, from_date, to_date, self.clock.now(), booked
+            )
+        except DomainError as error:
+            raise from_domain(error) from error
+        limit = min(wanted.limit, MAX_SLOTS)
+        chosen = narrow_slots(self.config, slots, replace(wanted, limit=limit + 1))
+        return AvailabilityOut(
+            type=type_id,
+            slots=[self._slot_out(s) for s in chosen[:limit]],
+            has_more=len(chosen) > limit,
+        )
+
+    # ----- verification ---------------------------------------------------
+
+    def lookup(self, session_id: str, request: LookupIn) -> LookupOut:
+        """Verify by code or by name plus date of birth, and issue a grant (R-32 to R-38)."""
+        try:
+            self.attempts.ensure_session_open(session_id)
+        except DomainError as error:
+            raise from_domain(error) from error
+        self.sleep(self.attempts.delay_seconds(has_grant=self.grants.has_grant(session_id)))
+        with self.store.begin(write=False) as uow:
+            if request.code is not None:
+                matches = match_code(uow.find_by_code(request.code.strip().upper()), request.code)
+            else:
+                assert request.name is not None
+                assert request.date_of_birth is not None
+                identity = PatientIdentity(name=request.name, date_of_birth=request.date_of_birth)
+                matches = match_identity(
+                    uow.find_by_patient_key(identity.key), request.name, request.date_of_birth
+                )
+            try:
+                found = require_match(matches)
+            except DomainError:
+                self.attempts.record_failure(session_id)
+                raise not_found() from None
+            grant = self.grants.issue(session_id, frozenset(a.id for a in found))
+            views = [self._view(uow, a) for a in found]
+        return LookupOut(appointments=views, grant_expires_at=grant.expires_at)
+
+    def get(self, session_id: str, appointment_id: UUID) -> AppointmentOut:
+        self._require_grant(session_id, appointment_id)
+        with self.store.begin(write=False) as uow:
+            return self._view(uow, self._load(uow, appointment_id))
+
+    # ----- state changes (prepare = dry run, commit = real) ----------------
+
+    def book(
+        self, session_id: str, request: BookIn, *, dry_run: bool, key: str | None
+    ) -> ActionOut:
+        result = self._change(
+            session_id,
+            key,
+            dry_run,
+            {"op": "book", **request.model_dump(mode="json")},
+            lambda uow: self._book(uow, session_id, request, dry_run),
+        )
+        if result.code is not None and not dry_run:
+            self.grants.issue(session_id, frozenset({UUID(result.appointment.id)}))
+        return result
+
+    def reschedule(
+        self,
+        session_id: str,
+        appointment_id: UUID,
+        request: RescheduleIn,
+        *,
+        dry_run: bool,
+        key: str | None,
+    ) -> ActionOut:
+        self._require_grant(session_id, appointment_id)
+        return self._change(
+            session_id,
+            key,
+            dry_run,
+            {"op": "reschedule", "id": str(appointment_id), **request.model_dump(mode="json")},
+            lambda uow: self._reschedule(uow, session_id, appointment_id, request, dry_run),
+        )
+
+    def cancel(
+        self, session_id: str, appointment_id: UUID, *, dry_run: bool, key: str | None
+    ) -> ActionOut:
+        self._require_grant(session_id, appointment_id)
+        return self._change(
+            session_id,
+            key,
+            dry_run,
+            {"op": "cancel", "id": str(appointment_id)},
+            lambda uow: self._simple(uow, session_id, appointment_id, "cancel", dry_run),
+        )
+
+    def confirm(
+        self, session_id: str, appointment_id: UUID, *, dry_run: bool, key: str | None
+    ) -> ActionOut:
+        self._require_grant(session_id, appointment_id)
+        return self._change(
+            session_id,
+            key,
+            dry_run,
+            {"op": "confirm", "id": str(appointment_id)},
+            lambda uow: self._simple(uow, session_id, appointment_id, "confirm", dry_run),
+        )
+
+    def handoff(self, session_id: str, reason: str) -> HandoffOut:
+        reference = f"HO-{new_confirmation_code()[:6]}"
+        with self.store.begin(write=True) as uow:
+            uow.add_handoff(reference, session_id, reason, self.clock.now())
+        return HandoffOut(
+            reference=reference,
+            phone=self.config.phone,
+            hours=describe_hours(self.config),
+            message=f"A staff member will follow up. Quote reference {reference} if you call.",
+        )
+
+    def reconcile_with_seed(self) -> int:
+        """Flag, never delete, active appointments that no longer fit the seed; return the count."""
+        flagged = 0
+        with self.store.begin(write=True) as uow:
+            for appointment in uow.all_active():
+                reason = self._fit_problem(appointment)
+                uow.set_flag(appointment.id, reason)
+                flagged += reason is not None
+        return flagged
+
+    # ----- internals ------------------------------------------------------
+
+    def _fit_problem(self, appointment: Appointment) -> str | None:
+        try:
+            self.config.type_by_id(appointment.type_id)
+        except UnknownAppointmentTypeError:
+            return "appointment type no longer offered"
+        problem = clinic_fit_error(self.config, self.settings, appointment.slot)
+        return None if problem is None else f"no longer fits clinic hours: {problem.code}"
+
+    def _require_grant(self, session_id: str, appointment_id: UUID) -> None:
+        if not self.grants.covers(session_id, appointment_id):
+            raise not_found()
+
+    def _load(self, uow: UnitOfWork, appointment_id: UUID) -> Appointment:
+        appointment = uow.get_appointment(appointment_id)
+        if appointment is None:
+            raise not_found()
+        return appointment
+
+    def _change(
+        self,
+        session_id: str,
+        key: str | None,
+        dry_run: bool,
+        fingerprint: dict[str, object],
+        action: Callable[[UnitOfWork], ActionOut],
+    ) -> ActionOut:
+        """Run `action` in one transaction; a repeated key replays the first result (R-97).
+
+        The stored result is bound to a hash of the request, so reusing a key for a different
+        request is an error instead of a silent replay of the wrong answer.
+        """
+        payload_hash = hashlib.sha256(
+            json.dumps(fingerprint, sort_keys=True, default=str).encode()
+        ).hexdigest()
+        try:
+            with self.store.begin(write=not dry_run) as uow:
+                if key is not None and not dry_run:
+                    stored = uow.get_idempotent(session_id, key)
+                    if stored is not None:
+                        if stored.payload_hash != payload_hash:
+                            raise key_reused()
+                        return ActionOut.model_validate_json(stored.body)
+                result = action(uow)
+                if key is not None and not dry_run:
+                    uow.put_idempotent(
+                        session_id,
+                        key,
+                        StoredResponse(payload_hash, 200, result.model_dump_json()),
+                        self.clock.now(),
+                    )
+                return result
+        except DomainError as error:
+            raise from_domain(error) from error
+
+    def _book(self, uow: UnitOfWork, session_id: str, request: BookIn, dry_run: bool) -> ActionOut:
+        now = self.clock.now()
+        today = now.astimezone(self.config.zone).date()
+        if not EARLIEST_BIRTH <= request.date_of_birth <= today:
+            raise invalid_request("date_of_birth is not a plausible date")
+        appointment_type = self.config.type_by_id(request.type)
+        identity = PatientIdentity(name=request.name, date_of_birth=request.date_of_birth)
+        check_session_bookings(uow.count_session_bookings(session_id), self.settings)
+        self._check_upcoming(uow, session_id, identity, now)
+        wanted = slot_for(self.config, request.type, request.start)
+        nearby = uow.active_between(wanted.start, wanted.end)
+        slot = check_slot(
+            self.config, self.settings, request.type, request.start, now, nearby, patient=identity
+        )
+        appointment = Appointment(
+            id=uuid4(),
+            code=self._unused_code(uow),
+            type_id=request.type,
+            slot=slot,
+            patient=identity,
+        )
+        if not dry_run:
+            uow.add_appointment(appointment, session_id, now)
+        summary = (
+            f"Book a {appointment_type.name} on {describe_slot(self.config, slot)} "
+            f"for {identity.name}."
+        )
+        return ActionOut(
+            dry_run=dry_run,
+            summary=summary,
+            appointment=self._view(uow, appointment, persisted=not dry_run),
+            code=None if dry_run else appointment.code,
+        )
+
+    def _reschedule(
+        self,
+        uow: UnitOfWork,
+        session_id: str,
+        appointment_id: UUID,
+        request: RescheduleIn,
+        dry_run: bool,
+    ) -> ActionOut:
+        now = self.clock.now()
+        current = self._load(uow, appointment_id)
+        lifecycle.ensure_not_started(current, now)
+        type_id = request.type or current.type_id
+        wanted = slot_for(self.config, current.type_id, request.start)
+        if wanted == current.slot:
+            raise same_time()
+        nearby = uow.active_between(wanted.start, wanted.end)
+        slot = check_slot(
+            self.config,
+            self.settings,
+            current.type_id,
+            request.start,
+            now,
+            nearby,
+            patient=current.patient,
+            exclude_id=current.id,
+        )
+        moved = lifecycle.reschedule(current, type_id, slot)
+        if not dry_run:
+            uow.save_appointment(moved, "rescheduled", session_id, now)
+            uow.set_flag(moved.id, None)  # check_slot just re-validated it against today's facts
+        name = self._type_name(current.type_id)
+        summary = (
+            f"Move your {name} from {describe_slot(self.config, current.slot)} "
+            f"to {describe_slot(self.config, slot)}."
+        )
+        return ActionOut(dry_run=dry_run, summary=summary, appointment=self._view(uow, moved))
+
+    def _simple(
+        self,
+        uow: UnitOfWork,
+        session_id: str,
+        appointment_id: UUID,
+        action: str,
+        dry_run: bool,
+    ) -> ActionOut:
+        now = self.clock.now()
+        current = self._load(uow, appointment_id)
+        lifecycle.ensure_not_started(current, now)
+        changed = lifecycle.cancel(current) if action == "cancel" else lifecycle.confirm(current)
+        if not dry_run:
+            event = "cancelled" if action == "cancel" else "confirmed"
+            uow.save_appointment(changed, event, session_id, now)
+            if action == "cancel":
+                uow.set_flag(changed.id, None)  # a cancelled appointment no longer needs attention
+        name = self._type_name(current.type_id)
+        when = describe_slot(self.config, current.slot)
+        verb = "Cancel your" if action == "cancel" else "Confirm you will attend your"
+        return ActionOut(
+            dry_run=dry_run,
+            summary=f"{verb} {name} on {when}.",
+            appointment=self._view(uow, changed),
+        )
+
+    def _type_name(self, type_id: str) -> str:
+        """A type dropped from the seed renders by id, so flagged appointments stay usable."""
+        try:
+            return self.config.type_by_id(type_id).name
+        except UnknownAppointmentTypeError:
+            return type_id
+
+    def _check_upcoming(
+        self, uow: UnitOfWork, session_id: str, identity: PatientIdentity, now: datetime
+    ) -> None:
+        """Enforce the cap without revealing that a name and date of birth exists (A-19).
+
+        Only a session that already holds a grant on one of this patient's appointments is told
+        the real reason; anyone else gets the same answer as a full slot.
+        """
+        held = uow.find_by_patient_key(identity.key)
+        try:
+            check_upcoming_limit(held, now, self.settings)
+        except TooManyUpcomingError:
+            if any(self.grants.covers(session_id, a.id) for a in held):
+                raise
+            raise SlotUnavailableError("slot is full") from None
+
+    def _unused_code(self, uow: UnitOfWork) -> str:
+        for _ in range(10):
+            code = new_confirmation_code()
+            if not uow.find_by_code(code):
+                return code
+        raise ApiError(500, "code_generation_failed", "Could not create a code.", "Try again.")
+
+    def _slot_out(self, slot: Slot) -> SlotOut:
+        zone = self.config.zone
+        return SlotOut(
+            start=slot.start.astimezone(zone),
+            end=slot.end.astimezone(zone),
+            description=describe_slot(self.config, slot),
+        )
+
+    def _view(
+        self, uow: UnitOfWork, appointment: Appointment, *, persisted: bool = True
+    ) -> AppointmentOut:
+        zone = self.config.zone
+        return AppointmentOut(
+            id=str(appointment.id),
+            type=appointment.type_id,
+            type_name=self._type_name(appointment.type_id),
+            start=appointment.slot.start.astimezone(zone),
+            end=appointment.slot.end.astimezone(zone),
+            description=describe_slot(self.config, appointment.slot),
+            status=appointment.status.value,
+            code_hint=appointment.code[-4:],
+            patient_name=appointment.patient.name,
+            flag=uow.flag_of(appointment.id) if persisted else None,
+        )

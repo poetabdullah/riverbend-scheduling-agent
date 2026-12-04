@@ -13,3 +13,5 @@ htmlcov/
 .hypothesis/
 .testmondata*
 .dmypy.json
+data/*.db
+data/*.db-*

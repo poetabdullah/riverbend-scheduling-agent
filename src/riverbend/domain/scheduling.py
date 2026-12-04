@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import suppress
-from datetime import UTC, date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
 from uuid import UUID
 
 from riverbend.domain.config import ClinicConfig, Settings
@@ -51,6 +53,27 @@ def at_capacity(
     )
 
 
+def clinic_fit_error(config: ClinicConfig, settings: Settings, slot: Slot) -> SlotRuleError | None:
+    """Why `slot` does not fit the clinic's hours, closed dates or grid; None if it fits.
+
+    Time-relative rules (past, notice, window) are separate, so a stored appointment can be
+    re-checked after the seed changes without being judged against today's clock.
+    """
+    local_start = slot.start.astimezone(config.zone)
+    local_end = slot.end.astimezone(config.zone)
+    if local_start.date() in config.closed_dates:
+        return ClosedDateError("the clinic is closed on that date")
+    hours = config.hours_on(local_start.date())
+    if hours is None or local_end.date() != local_start.date():
+        return OutsideOfficeHoursError("the clinic is closed at that time")
+    if local_start.time() < hours.open or local_end.time() > hours.close:
+        return OutsideOfficeHoursError("the slot is outside office hours")
+    opening = datetime.combine(local_start.date(), hours.open, tzinfo=config.zone)
+    if (slot.start - opening) % timedelta(minutes=settings.grid_minutes) != timedelta(0):
+        return OffGridError("slot start is not on the booking grid")
+    return None
+
+
 def _check_time_rules(config: ClinicConfig, settings: Settings, slot: Slot, now: datetime) -> None:
     start = slot.start
     if start < now:
@@ -59,18 +82,9 @@ def _check_time_rules(config: ClinicConfig, settings: Settings, slot: Slot, now:
         raise InsufficientNoticeError("slot starts inside the minimum notice period")
     if start > now + timedelta(days=settings.booking_window_days):
         raise BeyondBookingWindowError("slot is beyond the booking window")
-    local_start = start.astimezone(config.zone)
-    local_end = slot.end.astimezone(config.zone)
-    if local_start.date() in config.closed_dates:
-        raise ClosedDateError("the clinic is closed on that date")
-    hours = config.hours_on(local_start.date())
-    if hours is None or local_end.date() != local_start.date():
-        raise OutsideOfficeHoursError("the clinic is closed at that time")
-    if local_start.time() < hours.open or local_end.time() > hours.close:
-        raise OutsideOfficeHoursError("the slot is outside office hours")
-    opening = datetime.combine(local_start.date(), hours.open, tzinfo=config.zone)
-    if (start - opening) % timedelta(minutes=settings.grid_minutes) != timedelta(0):
-        raise OffGridError("slot start is not on the booking grid")
+    problem = clinic_fit_error(config, settings, slot)
+    if problem is not None:
+        raise problem
 
 
 def check_slot(
@@ -149,3 +163,49 @@ def _open_slots_on(
             config.zone
         )
     return slots
+
+
+class PartOfDay(StrEnum):
+    MORNING = "morning"  # before noon
+    AFTERNOON = "afternoon"  # noon to before 17:00
+    EVENING = "evening"  # 17:00 onwards
+
+
+_PART_OF_DAY_RANGES = {
+    PartOfDay.MORNING: (time(0, 0), time(12, 0)),
+    PartOfDay.AFTERNOON: (time(12, 0), time(17, 0)),
+    PartOfDay.EVENING: (time(17, 0), time.max),
+}
+
+
+@dataclass(frozen=True)
+class SlotFilter:
+    """Narrowing the agent asks for, so it never receives dozens of slots (A-15)."""
+
+    part_of_day: PartOfDay | None = None
+    weekdays: frozenset[str] = frozenset()  # lower-case names, e.g. "tuesday"; empty means any
+    after: time | None = None  # local start time at or after
+    before: time | None = None  # local start time before
+    limit: int = 5
+
+
+def narrow_slots(config: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
+    """The earliest `limit` slots that match every filter (all in the hospital's local time)."""
+    low, high = time.min, time.max
+    if wanted.part_of_day is not None:
+        low, high = _PART_OF_DAY_RANGES[wanted.part_of_day]
+    if wanted.after is not None:
+        low = max(low, wanted.after)
+    matches: list[Slot] = []
+    for slot in slots:
+        local = slot.start.astimezone(config.zone)
+        if wanted.weekdays and local.strftime("%A").lower() not in wanted.weekdays:
+            continue
+        if not low <= local.time() < high:
+            continue
+        if wanted.before is not None and local.time() >= wanted.before:
+            continue
+        matches.append(slot)
+        if len(matches) == wanted.limit:
+            break
+    return matches

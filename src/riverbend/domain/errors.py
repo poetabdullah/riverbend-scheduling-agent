@@ -56,6 +56,12 @@ class TypeChangeError(DomainError):
     code = "type_change_not_allowed"
 
 
+class AppointmentStartedError(DomainError):
+    """The appointment has already started, so it can no longer be changed."""
+
+    code = "appointment_in_past"
+
+
 class InvalidTransitionError(DomainError):
     code = "invalid_transition"
 
@@ -73,3 +79,15 @@ class SessionBlockedError(DomainError):
     """The session used up its verification attempts (R-37); records are never locked."""
 
     code = "session_blocked"
+
+
+class TooManyUpcomingError(DomainError):
+    """The patient already holds the maximum number of upcoming appointments (anti-hoarding)."""
+
+    code = "too_many_upcoming_appointments"
+
+
+class SessionBookingLimitError(DomainError):
+    """This session has made its maximum number of bookings (anti-hoarding)."""
+
+    code = "session_booking_limit"

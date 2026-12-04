@@ -38,7 +38,11 @@ def test_seed_loads_into_typed_config(clinic: ClinicConfig) -> None:
     assert clinic.faq
     assert clinic.accepted_plans
     assert clinic.insurance_notes
-    assert "hospital" in clinic.info
+    assert clinic.phone
+    assert clinic.address
+    assert clinic.directions
+    assert clinic.parking
+    assert clinic.hours_notes
 
 
 def test_hours_are_none_on_closed_dates_and_closed_weekdays(clinic: ClinicConfig) -> None:
