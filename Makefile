@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -28,6 +28,9 @@ test:
 	sed -E -i.bak 's/ hostname="[^"]*"//' test-results/junit.xml && rm -f test-results/junit.xml.bak
 	uv run coverage report > test-results/coverage-summary.txt
 	uv run python scripts/check_domain_coverage.py test-results/coverage.xml
+
+smoke-live:  ## one scripted booking against the real model; costs money; manual only
+	uv run python scripts/live_smoke.py
 
 chat:  ## talk to the scheduling agent in the terminal (needs ANTHROPIC_API_KEY in .env)
 	uv run riverbend
