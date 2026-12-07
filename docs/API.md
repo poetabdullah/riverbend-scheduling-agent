@@ -48,11 +48,14 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 | `session_booking_limit` | 429 | The session made the maximum bookings (2). |
 | `session_blocked` | 429 | Three failed verifications in this session. The record is never locked. |
 
+## Confirmation codes
+A code is 8 characters drawn with Python's `secrets` module from a 32-symbol alphabet (`0-9` and `A-Z` without `I`, `L`, `O`, `U`), so 5 bits each and 40 bits in all (R-41, A-03). Patients and the agent see it as two groups of four, for example `SGPM-HB10`; lookups ignore case, spaces and hyphens. A code identifies one appointment, keeps working after a reschedule, and stops working once the appointment is cancelled.
+
 ## Appointment states
 `booked` to `confirmed`; `booked` or `confirmed` to `cancelled`; a reschedule keeps the id and code and returns a confirmed appointment to `booked`; nothing leaves `cancelled` (R-91 to R-95). Every change is stored with a timestamp.
 
 ## Configuration
-Environment variables, all optional (see `.env.example`): `RIVERBEND_DB_PATH`, `RIVERBEND_SEED_PATH`, `SLOT_CAPACITY` (default 1, a documented simplification because the seed has no providers), `MIN_NOTICE_MINUTES`, `BOOKING_WINDOW_DAYS`, `MAX_UPCOMING_PER_PATIENT`, `MAX_BOOKINGS_PER_SESSION`, `GRANT_TTL_MINUTES`, `SESSION_ATTEMPT_LIMIT`, `GLOBAL_FAILURES_PER_MINUTE`.
+Environment variables, all optional (see `.env.example` and the README table): `RIVERBEND_DB_PATH`, `RIVERBEND_SEED_PATH`, `SLOT_CAPACITY` (default 1, a documented simplification because the seed has no providers), `MIN_NOTICE_MINUTES`, `BOOKING_WINDOW_DAYS`, `MAX_UPCOMING_PER_PATIENT`, `MAX_BOOKINGS_PER_SESSION`, `GRANT_TTL_MINUTES`, `SESSION_ATTEMPT_LIMIT`, `GLOBAL_FAILURES_PER_MINUTE`.
 
 ## Verification limits
 Failed verifications are counted per session (cumulative). After three the session is refused. Across all sessions, more than 10 failures a minute adds a growing delay to further verification (never a refusal), and sessions that already hold a grant are not slowed. A production system would key these limits on client address or device; the mock keys on the session header (A-02).
