@@ -116,10 +116,13 @@ class Service:
             raise invalid_request(f"`to` must be on or after `from`, within {MAX_RANGE_DAYS} days")
         try:
             self.config.type_by_id(type_id)
-            with self.store.begin(write=False) as uow:
-                zone = self.config.zone
-                start = datetime.combine(from_date, time.min, tzinfo=zone)
+            zone = self.config.zone
+            start = datetime.combine(from_date, time.min, tzinfo=zone)
+            try:
                 end = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=zone)
+            except OverflowError:
+                raise invalid_request("`to` is too far in the future") from None
+            with self.store.begin(write=False) as uow:
                 booked = uow.active_between(start, end)
             slots = open_slots(
                 self.config, self.settings, type_id, from_date, to_date, self.clock.now(), booked
@@ -141,10 +144,22 @@ class Service:
     def lookup(self, session_id: str, request: LookupIn) -> LookupOut:
         """Verify by code or by name plus date of birth, and issue a grant (R-32 to R-38)."""
         try:
-            self.attempts.ensure_session_open(session_id)
+            self.attempts.begin_attempt(session_id)
         except DomainError as error:
             raise from_domain(error) from error
-        self.sleep(self.attempts.delay_seconds(has_grant=self.grants.has_grant(session_id)))
+        failed = False
+        try:
+            self.sleep(
+                self.attempts.delay_seconds(verified=self.grants.has_verified_grant(session_id))
+            )
+            return self._match(session_id, request)
+        except ApiError:
+            failed = True  # the one ApiError here is the identical not-found answer
+            raise
+        finally:
+            self.attempts.end_attempt(session_id, failed=failed)
+
+    def _match(self, session_id: str, request: LookupIn) -> LookupOut:
         with self.store.begin(write=False) as uow:
             if request.code is not None:
                 matches = match_code(uow.find_by_code(normalise_code(request.code)), request.code)
@@ -158,9 +173,8 @@ class Service:
             try:
                 found = require_match(matches)
             except DomainError:
-                self.attempts.record_failure(session_id)
                 raise not_found() from None
-            grant = self.grants.issue(session_id, frozenset(a.id for a in found))
+            grant = self.grants.issue(session_id, frozenset(a.id for a in found), verified=True)
             views = [self._view(uow, a) for a in found]
         return LookupOut(appointments=views, grant_expires_at=grant.expires_at)
 
@@ -182,7 +196,7 @@ class Service:
             lambda uow: self._book(uow, session_id, request, dry_run),
         )
         if result.code is not None and not dry_run:
-            self.grants.issue(session_id, frozenset({UUID(result.appointment.id)}))
+            self.grants.issue(session_id, frozenset({UUID(result.appointment.id)}), verified=False)
         return result
 
     def reschedule(

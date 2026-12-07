@@ -15,7 +15,8 @@ from riverbend.agent.voice import voice_problems
         "I can't breathe", "she cannot breathe", "trouble breathing and need a visit",
         "my husband is unconscious", "he passed out", "possible stroke",
         "he is having a stroke", "her face is drooping",
-        "seizure", "I took an overdose", "bleeding heavily", "it won't stop bleeding",
+        "he is having a seizure", "I took an overdose", "bleeding heavily",
+        "it won't stop bleeding",
         "severe allergic reaction", "call 911", "I need an ambulance", "he is choking",
         "I was stabbed", "coughing up blood", "slurred speech",
     ],
@@ -44,6 +45,39 @@ def test_self_harm_is_caught_and_takes_precedence(text: str) -> None:
     ],
 )  # fmt: skip
 def test_ordinary_scheduling_is_not_flagged(text: str) -> None:
+    assert check_safety(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "my dad has stopped breathing", "she is not breathing", "it's hard to breathe",
+        "I can't catch my breath", "there is heavy bleeding", "he is having a seizure",
+        "she is seizing", "my child was poisoned", "he's choking on a grape", "I just fainted",
+        "she collapsed in the kitchen", "he swallowed bleach",
+        "my dad has stopped breathing, can I book tomorrow?",
+    ],
+)  # fmt: skip
+def test_emergency_wordings_the_first_net_missed_are_caught(text: str) -> None:
+    assert check_safety(text) is SafetyKind.EMERGENCY
+
+
+@pytest.mark.parametrize("text", ["I want to end it all", "I don\u2019t want to be here anymore"])
+def test_more_self_harm_wordings_are_caught(text: str) -> None:
+    assert check_safety(text) is SafetyKind.SELF_HARM
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I need a follow-up for my seizure medication",
+        "I have a seizure disorder and need a refill visit",
+        "I fainted last week, can I book a follow-up?", "poison control number please",
+        "my choking hazard training renewal", "I need a lab test for allergies",
+        "a follow-up after my stroke recovery", "I had heavy periods, need a check-up",
+    ],
+)  # fmt: skip
+def test_ordinary_requests_that_share_words_with_emergencies_are_not_flagged(text: str) -> None:
     assert check_safety(text) is None
 
 

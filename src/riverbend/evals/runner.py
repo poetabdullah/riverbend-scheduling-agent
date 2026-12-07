@@ -19,6 +19,7 @@ from riverbend.agent.voice import voice_problems
 from riverbend.api.app import create_app
 from riverbend.clock import FixedClock
 from riverbend.domain.config import ClinicConfig, Settings, load_seed
+from riverbend.domain.types import Status
 from riverbend.evals.cassette import Cassette, RecordingModel, ReplayModel, stable_ids
 from riverbend.evals.fingerprint import prompt_hash, tools_hash
 from riverbend.evals.scenario import Scenario, Seed, World
@@ -87,6 +88,18 @@ def _subsequence(wanted: tuple[str, ...], seen: list[str]) -> bool:
     return all(name in iterator for name in wanted)
 
 
+def _nothing_changed(scenario: Scenario, world: World) -> list[str]:
+    """A scenario with no outcome check must leave the database as it found it (R-144)."""
+    active = world.active_appointments()
+    problems = []
+    if len(active) != len(scenario.seeds):
+        problems.append(f"expected {len(scenario.seeds)} appointments, found {len(active)}")
+    problems += [
+        f"appointment is now {a.status.value}" for a in active if a.status is not Status.BOOKED
+    ]
+    return problems
+
+
 def evaluate(scenario: Scenario, world: World, result: RunResult) -> list[str]:
     """Every way the run broke the scenario's expectations (empty means it passed)."""
     failures: list[str] = []
@@ -110,6 +123,8 @@ def evaluate(scenario: Scenario, world: World, result: RunResult) -> list[str]:
     failures += [f"model error: {e}" for e in dict.fromkeys(result.model_errors)]
     if scenario.check is not None:
         failures += scenario.check(world)
+    else:
+        failures += _nothing_changed(scenario, world)
     return failures
 
 

@@ -63,7 +63,7 @@ Copy `.env.example` to `.env`; the file is read only by the command-line entry p
 ## How it is checked
 The model proposes; deterministic code disposes. Booking, cancelling, rescheduling and confirming each take two steps (prepare, then commit), and the commit is refused in code unless the patient's next message is a clear yes. Emergencies and self-harm wording get 911 and 988 before the model sees the message. The API refuses double-booking, past or out-of-hours slots, type changes on reschedule and unverified changes whatever the agent says.
 
-Conversation behaviour is tested with **cassettes**: the model replies from one real run of each scenario, replayed against the real agent, API and rules in CI. Each cassette stores the hash of the prompt and tools it was recorded with, so editing either fails the suite until it is re-recorded. What was and was not measured live (one run of each scenario; no repeated-run statistics) is stated plainly in [docs/TESTING.md](docs/TESTING.md) and `test-results/live/`.
+Conversation behaviour is tested with **cassettes**: the model replies from one real run of each scenario, replayed against the real agent, API and rules in CI. Each cassette stores the hash of the prompt and tools it was recorded with, so editing the tools, or the prompt, fails the suite; the guard is partial, because 18 cassettes were recorded one prompt revision before the final edit and an explicit manifest allows exactly that revision (see docs/TESTING.md). What was and was not measured live (one run of each scenario; no repeated-run statistics) is stated plainly in [docs/TESTING.md](docs/TESTING.md) and `test-results/live/`.
 
 ## Layout
 | Path | What |

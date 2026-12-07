@@ -296,6 +296,10 @@ def test_a_removed_type_does_not_break_lookup_get_or_cancel(
     assert (
         confirmed["appointment"]["flag"] == "appointment type no longer offered"
     )  # confirm keeps it
+    refused = second.client.patch(
+        url, json={"start": "2026-12-15T10:00:00-07:00"}, headers=second.headers(S2)
+    )
+    error(refused, 422, "invalid_request")  # the type is gone, so it cannot be moved
     cancelled = second.client.delete(url, headers=second.headers(S2)).json()
     assert cancelled["appointment"]["status"] == "cancelled"
     assert cancelled["appointment"]["flag"] is None

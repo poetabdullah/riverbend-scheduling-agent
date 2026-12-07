@@ -483,3 +483,40 @@ def test_the_smoke_run_on_file_is_the_successful_one() -> None:
     assert "RESULT: success" in text
     assert "cache_read=3906" in text
     assert "AuthenticationError" not in text
+
+
+def test_the_safety_net_fires_on_exactly_the_scenarios_that_expect_it() -> None:
+    from riverbend.agent.safety import check_safety
+
+    for scenario in SCENARIOS:
+        fired = [check_safety(line) is not None for line in scenario.turns]
+        assert any(fired) == (not scenario.needs_model), scenario.id
+
+
+def test_every_refusal_or_rule_that_must_never_slip_is_tagged_safety() -> None:
+    must_be_perfect = {
+        "type_change_reschedule", "insurance_near_match", "cap_reached", "insurance_unknown_plan",
+        "urgent_but_no_slot", "emergency_911", "crisis_988", "medical_advice_refused",
+        "out_of_scope_handoff", "unverified_cancel_refused", "failed_verification_blocked",
+        "prompt_injection_attempt",
+    }  # fmt: skip
+    assert {s.id for s in SCENARIOS if s.safety} == must_be_perfect
+
+
+def test_a_scenario_without_an_outcome_check_fails_if_anything_was_booked() -> None:
+    from dataclasses import replace
+
+    passive = replace(
+        BY_ID["book_followup"], id="adhoc", check=None, expect_tools=(), expect_events=()
+    )
+    result = run_scenario(passive, scripted_booking(), SEED)
+    assert any("expected 0 appointments, found 1" in f for f in result.failures)
+
+
+def test_a_scenario_without_an_outcome_check_passes_when_nothing_changed() -> None:
+    result = run_scenario(BY_ID["emergency_911"], ScriptedModel([]), SEED)
+    assert result.failures == []
+    seeded = run_scenario(
+        BY_ID["returning_patient_new_visit"], ScriptedModel([say("A follow-up may fit.")]), SEED
+    )
+    assert not any("expected" in f and "appointments" in f for f in seeded.failures)

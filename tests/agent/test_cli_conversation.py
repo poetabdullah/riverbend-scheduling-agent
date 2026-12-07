@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import pytest
 
@@ -61,3 +63,31 @@ def test_end_of_input_ends_the_conversation(
         )
         == 0
     )
+
+
+def test_each_conversation_gets_a_random_session_id_with_enough_entropy(
+    make_rig: MakeRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "load_env", lambda: NO_ENV)
+    rig = make_rig([])
+    seen: list[str] = []
+
+    class Spy:
+        def request(self, method: str, url: str, **kwargs: Any) -> Any:
+            seen.append(kwargs["headers"]["X-Session-Id"])
+            return rig.http.request(method, url, **kwargs)
+
+    for _ in range(2):
+        done = cli.main(
+            [],
+            read=lambda _p: "quit",
+            write=lambda _t: None,
+            http=Spy(),  # type: ignore[arg-type]  # a stand-in client that records the header
+            model=ScriptedModel([]),
+            clock=rig.clock,
+        )
+        assert done == 0
+    sessions = set(seen)
+    assert len(sessions) == 2  # a fresh one each time
+    for session in sessions:
+        assert re.fullmatch(r"cli-[A-Za-z0-9_-]{22}", session)  # 128 bits from the secrets module

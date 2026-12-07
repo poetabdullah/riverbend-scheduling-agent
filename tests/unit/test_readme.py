@@ -70,3 +70,17 @@ def test_the_assignment_documents_exist_and_are_not_skeletons() -> None:
         text = (ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8")
         assert "TODO" not in text, name
         assert len(text) > 1500, name
+
+
+def test_the_code_alphabet_is_described_the_same_way_everywhere() -> None:
+    from riverbend.domain.verification import CODE_ALPHABET
+
+    left_out = sorted(set("ILOU"))
+    assert not set(left_out) & set(CODE_ALPHABET)
+    assert len(CODE_ALPHABET) == 32
+    api = (ROOT / "docs" / "API.md").read_text(encoding="utf-8")
+    assumptions = (ROOT / "docs" / "ASSUMPTIONS.md").read_text(encoding="utf-8")
+    assert "without `I`, `L`, `O` and `U`" in api
+    assert "without `I`, `L`, `O` and `U`" in assumptions
+    assert "SGPM-HB10" in api  # the documented example is valid under that alphabet
+    assert set("SGPMHB10") <= set(CODE_ALPHABET)

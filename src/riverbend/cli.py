@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from uuid import uuid4
 
 import anthropic
 import httpx2 as httpx
@@ -40,7 +40,8 @@ def _http_client(api_url: str | None) -> httpx.Client:
 
     from riverbend.api.app import create_app
 
-    return TestClient(create_app())
+    # An unexpected server error becomes a JSON 500 the agent can read, not a crash of the chat.
+    return TestClient(create_app(), raise_server_exceptions=False)
 
 
 def model_name(argument: str | None, environ: Mapping[str, str]) -> str:
@@ -66,7 +67,7 @@ def main(
     if model is None and not report.has_credentials:
         write(report.explain())
         return 2
-    client = ApiClient(http or _http_client(args.api_url), f"cli-{uuid4().hex[:16]}")
+    client = ApiClient(http or _http_client(args.api_url), f"cli-{secrets.token_urlsafe(16)}")
     try:
         agent = Agent(
             model or _anthropic_model(args.model),

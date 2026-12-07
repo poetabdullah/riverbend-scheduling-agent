@@ -6,7 +6,7 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 
 ## Conventions
 - **Times:** ISO-8601 with offset, always in the hospital's zone from `data/seed.json` (R-103). Requests must carry an offset; a naive time is a 422. Responses include a plain `description` such as "Tuesday 8 December at 9:00 AM MST" for read-backs.
-- **Session:** every route that verifies, books or changes takes `X-Session-Id` (8 to 100 characters of letters, digits, `_` and `-`). Attempt limits and grants are scoped to it.
+- **Session:** every route that verifies, books or changes takes `X-Session-Id` (8 to 100 characters of letters, digits, `_` and `-`). Attempt limits and grants are scoped to it, so it acts as a bearer secret: the caller must draw it from a CSPRNG (the CLI uses 128 random bits) and keep it out of logs. Server-issued session tokens are out of scope.
 - **Prepare and commit:** `dry_run=true` on book, reschedule, cancel and confirm validates and returns the read-back `summary` without changing anything. Without it the same code path commits. The API does not tie a commit to an earlier prepare: the read-back and explicit yes are enforced by the agent core (R-31). `Idempotency-Key` (same character rules, optional) makes a repeated commit return the first result, including the original full confirmation code, so a lost response is recoverable; the mock keeps keys indefinitely. A key reused for a different request is a 409 `idempotency_key_reused` (R-97, R-116).
 - **Errors:** every error is `{"code", "message", "next_step"}` (R-117). Statuses: 400 unreadable body, 404 `not_found`, 409 conflict, 422 invalid or rule violation, 429 limit.
 - **Privacy:** no response contains a date of birth; only the booking response has the full confirmation code, other responses show `code_hint` (last four). A missing grant, an unknown id and a wrong detail all return the identical 404 `not_found` (R-38, R-108, R-120).
@@ -49,7 +49,7 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 | `session_blocked` | 429 | Three failed verifications in this session. The record is never locked. |
 
 ## Confirmation codes
-A code is 8 characters drawn with Python's `secrets` module from a 32-symbol alphabet (`0-9` and `A-Z` without `I`, `L`, `O`, `U`), so 5 bits each and 40 bits in all (R-41, A-03). Patients and the agent see it as two groups of four, for example `SGPM-HB10`; lookups ignore case, spaces and hyphens. A code identifies one appointment, keeps working after a reschedule, and stops working once the appointment is cancelled.
+A code is 8 characters drawn with Python's `secrets` module from a 32-symbol alphabet (`0-9` and `A-Z` without `I`, `L`, `O` and `U`), so 5 bits each and 40 bits in all (R-41, A-03). Patients and the agent see it as two groups of four, for example `SGPM-HB10`; lookups ignore case, spaces and hyphens. A code identifies one appointment, keeps working after a reschedule, and stops working once the appointment is cancelled.
 
 ## Appointment states
 `booked` to `confirmed`; `booked` or `confirmed` to `cancelled`; a reschedule keeps the id and code and returns a confirmed appointment to `booked`; nothing leaves `cancelled` (R-91 to R-95). Every change is stored with a timestamp.
@@ -58,4 +58,4 @@ A code is 8 characters drawn with Python's `secrets` module from a 32-symbol alp
 Environment variables, all optional (see `.env.example` and the README table): `RIVERBEND_DB_PATH`, `RIVERBEND_SEED_PATH`, `SLOT_CAPACITY` (default 1, a documented simplification because the seed has no providers), `MIN_NOTICE_MINUTES`, `BOOKING_WINDOW_DAYS`, `MAX_UPCOMING_PER_PATIENT`, `MAX_BOOKINGS_PER_SESSION`, `GRANT_TTL_MINUTES`, `SESSION_ATTEMPT_LIMIT`, `GLOBAL_FAILURES_PER_MINUTE`.
 
 ## Verification limits
-Failed verifications are counted per session (cumulative). After three the session is refused. Across all sessions, more than 10 failures a minute adds a growing delay to further verification (never a refusal), and sessions that already hold a grant are not slowed. A production system would key these limits on client address or device; the mock keys on the session header (A-02).
+Failed verifications are counted per session (cumulative). After three the session is refused. Across all sessions, more than 10 failures a minute adds a growing delay (capped at 30 seconds, never a refusal) to further verification, and sessions that earned a grant by a successful lookup are not slowed (a grant from a booking does not count). A production system would key these limits on client address or device; the mock keys on the session header (A-02).

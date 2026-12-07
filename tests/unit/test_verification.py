@@ -2,7 +2,9 @@
 
 import math
 import string
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from uuid import uuid4
 
@@ -105,33 +107,67 @@ def test_not_found_and_wrong_details_raise_the_identical_error(
     assert require_match([mine]) == [mine]
 
 
+def fail(tracker: AttemptTracker, session: str) -> None:
+    tracker.begin_attempt(session)
+    tracker.end_attempt(session, failed=True)
+
+
 def test_three_failures_block_that_session_only_and_nothing_resets_the_count() -> None:
     tracker = AttemptTracker(MutableClock(T0), Settings())
-    for _ in range(2):
-        tracker.ensure_session_open("a")
-        tracker.record_failure("a")
-    tracker.ensure_session_open("a")
-    tracker.record_failure("a")
+    fail(tracker, "a")
+    fail(tracker, "a")
+    tracker.begin_attempt("a")
+    tracker.end_attempt("a", failed=False)  # a success never resets the count
+    fail(tracker, "a")
     with pytest.raises(SessionBlockedError) as error:
-        tracker.ensure_session_open("a")
+        tracker.begin_attempt("a")
     assert error.value.code == "session_blocked"
-    tracker.ensure_session_open("b")  # another session is unaffected
+    tracker.begin_attempt("b")  # another session is unaffected
+    tracker.end_attempt("b", failed=False)
+
+
+def test_parallel_attempts_cannot_all_slip_past_the_limit() -> None:
+    tracker = AttemptTracker(MutableClock(T0), Settings(session_attempt_limit=3))
+    for _ in range(3):
+        tracker.begin_attempt("a")  # three guesses in flight, none finished yet
+    with pytest.raises(SessionBlockedError):
+        tracker.begin_attempt("a")  # a fourth is refused before any failure is recorded
+    tracker.end_attempt("a", failed=False)  # a success releases its reservation
+    tracker.begin_attempt("a")
+
+
+def test_concurrent_threads_are_limited_to_the_cap() -> None:
+    tracker = AttemptTracker(MutableClock(T0), Settings(session_attempt_limit=3))
+    barrier = threading.Barrier(12)
+
+    def guess(_: int) -> bool:
+        barrier.wait()
+        try:
+            tracker.begin_attempt("a")
+        except SessionBlockedError:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        allowed = list(pool.map(guess, range(12)))
+    assert allowed.count(True) == 3
 
 
 def test_global_failures_add_a_progressive_delay_never_a_refusal() -> None:
     clock = MutableClock(T0)
     tracker = AttemptTracker(clock, Settings(global_failures_per_minute=3), delay_step_seconds=2.0)
     for index in range(3):
-        tracker.record_failure(f"s{index}")
-    assert tracker.delay_seconds(has_grant=False) == 0.0  # at the limit, not over it
-    tracker.record_failure("s3")
-    assert tracker.delay_seconds(has_grant=False) == 2.0
-    tracker.record_failure("s4")
-    assert tracker.delay_seconds(has_grant=False) == 4.0
-    tracker.ensure_session_open("s4")  # still allowed to try: a delay, not a block
-    assert tracker.delay_seconds(has_grant=True) == 0.0
+        fail(tracker, f"s{index}")
+    assert tracker.delay_seconds(verified=False) == 0.0  # at the limit, not over it
+    fail(tracker, "s3")
+    assert tracker.delay_seconds(verified=False) == 2.0
+    fail(tracker, "s4")
+    assert tracker.delay_seconds(verified=False) == 4.0
+    tracker.begin_attempt("s4")  # still allowed to try: a delay, not a block
+    tracker.end_attempt("s4", failed=False)
+    assert tracker.delay_seconds(verified=True) == 0.0
     clock.instant = T0 + timedelta(seconds=61)
-    assert tracker.delay_seconds(has_grant=False) == 0.0
+    assert tracker.delay_seconds(verified=False) == 0.0
 
 
 def test_the_delay_is_capped() -> None:
@@ -142,42 +178,55 @@ def test_the_delay_is_capped() -> None:
         max_delay_seconds=15.0,
     )
     for index in range(5):
-        tracker.record_failure(f"s{index}")
-    assert tracker.delay_seconds(has_grant=False) == 15.0
+        fail(tracker, f"s{index}")
+    assert tracker.delay_seconds(verified=False) == 15.0
+    assert AttemptTracker(MutableClock(T0), Settings()).max_delay_seconds == 30.0  # the default cap
 
 
 def test_grants_cover_only_listed_ids_for_their_session_until_they_expire() -> None:
     clock = MutableClock(T0)
     store = GrantStore(clock, Settings(grant_ttl_minutes=15))
     mine, other = uuid4(), uuid4()
-    grant = store.issue("s1", frozenset({mine}))
+    grant = store.issue("s1", frozenset({mine}), verified=True)
     assert grant.expires_at == T0 + timedelta(minutes=15)
     assert store.covers("s1", mine)
-    assert store.has_grant("s1")
+    assert store.has_verified_grant("s1")
     assert not store.covers("s1", other)
     assert not store.covers("s2", mine)
-    assert not store.has_grant("s2")
+    assert not store.has_verified_grant("s2")
     clock.instant = T0 + timedelta(minutes=15)
     assert not store.covers("s1", mine)
-    assert not store.has_grant("s1")
+    assert not store.has_verified_grant("s1")
+
+
+def test_a_booking_grants_access_but_does_not_count_as_verified() -> None:
+    store = GrantStore(MutableClock(T0), Settings())
+    booked, found = uuid4(), uuid4()
+    store.issue("s1", frozenset({booked}), verified=False)
+    assert store.covers("s1", booked)
+    assert not store.has_verified_grant("s1")  # no exemption from slowing for a throwaway booking
+    store.issue("s1", frozenset({found}), verified=True)
+    assert store.has_verified_grant("s1")
+    store.issue("s1", frozenset({booked}), verified=False)  # a later booking does not undo it
+    assert store.has_verified_grant("s1")
 
 
 def test_verifying_again_extends_access_without_dropping_earlier_ids() -> None:
     clock = MutableClock(T0)
     store = GrantStore(clock, Settings(grant_ttl_minutes=15))
     first, second = uuid4(), uuid4()
-    store.issue("s1", frozenset({first}))
+    store.issue("s1", frozenset({first}), verified=True)
     clock.instant = T0 + timedelta(minutes=10)
-    renewed = store.issue("s1", frozenset({second}))
+    renewed = store.issue("s1", frozenset({second}), verified=True)
     assert renewed.expires_at == T0 + timedelta(minutes=25)
     assert store.covers("s1", first)
     assert store.covers("s1", second)
     clock.instant = T0 + timedelta(minutes=30)
-    store.issue("s1", frozenset({second}))
+    store.issue("s1", frozenset({second}), verified=True)
     assert not store.covers("s1", first)  # the expired grant did not carry over
 
 
 def test_fixed_clock_works_as_the_clock_for_trackers() -> None:
     tracker = AttemptTracker(FixedClock(T0), Settings())
-    tracker.record_failure("a")
-    assert tracker.delay_seconds(has_grant=False) == 0.0
+    fail(tracker, "a")
+    assert tracker.delay_seconds(verified=False) == 0.0
