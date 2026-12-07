@@ -11,7 +11,7 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
@@ -224,6 +224,16 @@ def _error(code: str, message: str, next_step: str) -> ToolResult:
     return ToolResult({"code": code, "message": message, "next_step": next_step}, is_error=True)
 
 
+@dataclass(frozen=True)
+class ToolTrace:
+    """One tool call as the model made it, kept in memory so evals can assert on the sequence."""
+
+    name: str
+    arguments: dict[str, Any]
+    result: dict[str, Any]
+    is_error: bool
+
+
 @dataclass
 class ToolBox:
     client: ApiClient
@@ -232,6 +242,7 @@ class ToolBox:
     events: EventLog
     type_names: dict[str, str]
     sleep: Callable[[float], None] = time.sleep
+    trace: list[ToolTrace] = field(default_factory=list)
 
     def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         handler = getattr(self, f"_{name}", None)
@@ -251,6 +262,7 @@ class ToolBox:
                     "The arguments did not match the tool.",
                     "Check the schema.",
                 )
+        self.trace.append(ToolTrace(name, dict(arguments), result.content, result.is_error))
         audit_log.info(
             "tool=%s args=%s ok=%s ms=%d",
             name,
@@ -388,11 +400,14 @@ class ToolBox:
         return self.state.slots.get(handle)
 
     def _prepare(
-        self, action: str, method: str, path: str, body: dict[str, Any] | None
+        self, action: str, method: str, path: str, body: dict[str, Any] | None, ref: str = ""
     ) -> ToolResult:
+        """Dry-run a change. The payload hash covers the action, the appointment *handle* and the
+        body, not the appointment's random id, so the same conversation always yields the same
+        pending id (which keeps recorded conversations replayable)."""
         result = self.client.change(method, path, body, dry_run=True, key=None)
         digest = hashlib.sha256(
-            json.dumps({"method": method, "path": path, "body": body}, sort_keys=True).encode()
+            json.dumps({"action": action, "ref": ref, "body": body}, sort_keys=True).encode()
         ).hexdigest()
         self.state.prepares += 1
         pending = Pending(
@@ -454,19 +469,23 @@ class ToolBox:
         if chosen is None:
             return self._unknown_handle("slot", slot)
         body = {"start": chosen.start, "type": chosen.type_id}  # the API refuses a type change
-        return self._prepare("reschedule", "PATCH", f"/appointments/{current.id}", body)
+        path = f"/appointments/{current.id}"
+        return self._prepare("reschedule", "PATCH", path, body, appointment)
 
     def _prepare_cancel(self, appointment: str) -> ToolResult:
         current = self.state.appointments.get(appointment)
         if current is None:
             return self._unknown_handle("appointment", appointment)
-        return self._prepare("cancellation", "DELETE", f"/appointments/{current.id}", None)
+        return self._prepare(
+            "cancellation", "DELETE", f"/appointments/{current.id}", None, appointment
+        )
 
     def _prepare_confirm(self, appointment: str) -> ToolResult:
         current = self.state.appointments.get(appointment)
         if current is None:
             return self._unknown_handle("appointment", appointment)
-        return self._prepare("confirmation", "POST", f"/appointments/{current.id}/confirm", None)
+        path = f"/appointments/{current.id}/confirm"
+        return self._prepare("confirmation", "POST", path, None, appointment)
 
     # ----- commit -------------------------------------------------------------
 

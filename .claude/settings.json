@@ -38,7 +38,10 @@
     ],
     "ask": [
       "Bash(make live-evals*)",
-      "Bash(make evals-live*)"
+      "Bash(make evals-live*)",
+      "Bash(make smoke-live*)",
+      "Bash(make record-cassettes*)",
+      "Bash(make live-all*)"
     ]
   },
   "hooks": {

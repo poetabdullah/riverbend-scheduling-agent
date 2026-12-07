@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: record-cassettes transcripts live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -68,10 +68,16 @@ hygiene:
 ci: lock-check hygiene lint typecheck test build-smoke
 
 # Manual only: calls the real model and costs money. Set EVAL_RUNS for k.
-evals-live:
-	mkdir -p test-results/live
-	RIVERBEND_LIVE=1 uv run pytest tests/evals -m live --force-enable-socket -n0 \
-	  --junitxml=test-results/live/junit.xml
+record-cassettes:  ## live: run every scenario once and save the model's replies (costs money; manual)
+	uv run python -m riverbend.evals record
+
+transcripts:  ## offline: render transcripts/ from the recorded cassettes
+	uv run python -m riverbend.evals transcripts
+
+evals-live:  ## live: every scenario k times (EVAL_RUNS, default 5); pass@1, pass^k, Wilson (costs money; manual)
+	uv run python -m riverbend.evals live
+
+live-all: smoke-live record-cassettes transcripts evals-live  ## everything live, in order; writes files, prints no secrets
 
 # Manual or weekly: mutation testing on the domain-rules modules only; skips while none exist.
 mutation:
