@@ -31,3 +31,42 @@ def test_rejects_negations_hedges_changes_new_times_and_unknown_text(text: str) 
 
 def test_there_are_at_least_thirty_cases() -> None:
     assert len(ACCEPTED) + len(REJECTED) >= 30
+
+
+ACCEPTED_RESTATING = [
+    ("Yes, please cancel it.", "cancellation"),
+    ("yes cancel it", "cancellation"),
+    ("Yeah, go ahead, cancel it", "cancellation"),
+    ("yes book it", "booking"),
+    ("Yes, please book that", "booking"),
+    ("ok reschedule it", "reschedule"),
+    ("yes please move it", "reschedule"),
+    ("yes confirm it", "confirmation"),
+    ("yes thank you", "booking"),
+    ("sure thanks", None),
+    ("yes do it", "cancellation"),
+    ("yes, that's right, thanks", "booking"),
+]
+REJECTED_RESTATING = [
+    ("yes please book it", "cancellation"),  # the wrong action
+    ("yes cancel it", "booking"),
+    ("yes cancel it", None),  # no action to match
+    ("cancel it", "cancellation"),  # no yes at all
+    ("please cancel it", "cancellation"),
+    ("yes please cancel my other appointment too", "cancellation"),
+    ("yes please cancel it and book another", "cancellation"),
+    ("yes cancel it tomorrow", "cancellation"),
+    ("yes please cancel it now for me thanks you", "cancellation"),  # too long to be a restatement
+    ("yes but cancel it", "cancellation"),
+    ("yes, cancel it?", "cancellation"),
+]
+
+
+@pytest.mark.parametrize(("text", "action"), ACCEPTED_RESTATING)
+def test_a_clear_yes_may_restate_the_action_being_confirmed(text: str, action: str | None) -> None:
+    assert is_explicit_affirmation(text, action)
+
+
+@pytest.mark.parametrize(("text", "action"), REJECTED_RESTATING)
+def test_a_restatement_must_match_the_action_and_stay_short(text: str, action: str | None) -> None:
+    assert not is_explicit_affirmation(text, action)

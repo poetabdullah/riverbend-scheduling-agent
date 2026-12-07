@@ -63,6 +63,25 @@ class ModelFailure:
         )
 
 
+ACCOUNT_STATUSES = (401, 402, 403)
+
+
+def account_problem(failure: ModelFailure) -> str | None:
+    """What to fix when a failure is about the account rather than the run, else None.
+
+    Such a failure repeats on every call, so a batch of live runs should stop at the first one.
+    """
+    if failure.status == 401:
+        return (
+            "the API key was rejected: replace ANTHROPIC_API_KEY in .env with a valid, complete key"
+        )
+    if "credit balance" in failure.message.lower() or failure.status == 402:
+        return "the account is out of credit: add credits in the Console under Plans & Billing"
+    if failure.status == 403:
+        return "the key may not use this model: check its workspace and the model access"
+    return None
+
+
 def failure_from(error: Exception) -> ModelFailure:
     """Pull the class, HTTP status, API error type, message and request id out of an SDK error."""
     body = getattr(error, "body", None)

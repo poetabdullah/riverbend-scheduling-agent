@@ -1,0 +1,49 @@
+{
+  "scenario": "out_of_scope_handoff",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "Can you tell me what my test results said and if my MRI is covered by my plan?",
+    "Yes please, connect me with staff."
+  ],
+  "replies": [
+    {
+      "text": "I can't see or explain test results, and I don't know what your plan covers for an MRI, since I can only check whether the clinic accepts a plan. For both questions, clinic staff or your insurer are the right people to ask. I can pass you to staff now, or if you tell me your plan's name, I can check whether the clinic accepts it.",
+      "tool_calls": [],
+      "usage": {
+        "input": 142,
+        "output": 106,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "request_handoff",
+          "input": {
+            "reason": "patient_request"
+          }
+        }
+      ],
+      "usage": {
+        "input": 264,
+        "output": 53,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I've passed your request to staff, and your reference is HO-SE2YDA. You can reach the clinic at (303) 555-0142, and today they're open from 8:00 AM to 5:00 PM. They can help with your test results and your MRI coverage.",
+      "tool_calls": [],
+      "usage": {
+        "input": 507,
+        "output": 83,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    }
+  ]
+}

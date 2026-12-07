@@ -1,0 +1,101 @@
+{
+  "scenario": "book_followup",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "Hi, I'd like to book a follow-up visit sometime next week in the afternoon.",
+    "The first one works. It's for me: Jordan Smith, born 4 March 1985.",
+    "Yes, that's right."
+  ],
+  "replies": [
+    {
+      "text": "Let me check the open afternoon slots next week.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "find_slots",
+          "input": {
+            "type": "follow-up",
+            "when": "next week in the afternoon",
+            "next_range": false
+          }
+        }
+      ],
+      "usage": {
+        "input": 146,
+        "output": 118,
+        "cache_read": 2545,
+        "cache_write": 1675
+      }
+    },
+    {
+      "text": "I have Follow-up Visit openings on Monday 14 December at 1:00 PM MST, Tuesday 15 December at 2:45 PM MST, Wednesday 16 December at 4:30 PM MST, Thursday 17 December at 1:00 PM MST, and Friday 18 December at 2:45 PM MST. Which one suits you best?",
+      "tool_calls": [],
+      "usage": {
+        "input": 597,
+        "output": 119,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "",
+      "tool_calls": [
+        {
+          "id": "toolu_2",
+          "name": "prepare_booking",
+          "input": {
+            "type": "follow-up",
+            "slot": "s1",
+            "name": "Jordan Smith",
+            "date_of_birth": "1985-03-04"
+          }
+        }
+      ],
+      "usage": {
+        "input": 743,
+        "output": 134,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I'll book a Follow-up Visit on Monday 14 December at 1:00 PM MST for Jordan Smith, born 4 March 1985. Shall I go ahead?",
+      "tool_calls": [],
+      "usage": {
+        "input": 1024,
+        "output": 60,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "",
+      "tool_calls": [
+        {
+          "id": "toolu_3",
+          "name": "commit_pending",
+          "input": {
+            "pending_id": "de79085afa27"
+          }
+        }
+      ],
+      "usage": {
+        "input": 1092,
+        "output": 57,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "You're booked for a Follow-up Visit on Monday 14 December at 1:00 PM MST. Your confirmation code is 2MMB-H5NQ, and I can repeat it if you like. Is there anything else I can help with?",
+      "tool_calls": [],
+      "usage": {
+        "input": 1238,
+        "output": 77,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

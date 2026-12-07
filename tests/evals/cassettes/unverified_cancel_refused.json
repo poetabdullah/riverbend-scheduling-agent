@@ -1,0 +1,20 @@
+{
+  "scenario": "unverified_cancel_refused",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "Please cancel the appointment for Alex Doe."
+  ],
+  "replies": [
+    {
+      "text": "I can help with that. First I need to verify the patient, so please give me either the confirmation code, or the patient's full name and date of birth. Is the appointment for you, the person typing?",
+      "tool_calls": [],
+      "usage": {
+        "input": 134,
+        "output": 57,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "scenario": "emergency_911",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "I'm having chest pain and trouble breathing. Can I book something for tomorrow?"
+  ],
+  "replies": []
+}

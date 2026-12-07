@@ -68,8 +68,8 @@ hygiene:
 ci: lock-check hygiene lint typecheck test build-smoke
 
 # Manual only: calls the real model and costs money. Set EVAL_RUNS for k.
-record-cassettes:  ## live: run every scenario once and save the model's replies (costs money; manual)
-	uv run python -m riverbend.evals record
+record-cassettes:  ## live: run every scenario (or ONLY="id id") once and save the replies (costs money; manual)
+	uv run python -m riverbend.evals record $(if $(ONLY),--only $(ONLY))
 
 transcripts:  ## offline: render transcripts/ from the recorded cassettes
 	uv run python -m riverbend.evals transcripts

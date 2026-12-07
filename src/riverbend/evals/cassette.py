@@ -33,6 +33,23 @@ def reply_to_dict(reply: ModelReply) -> dict[str, Any]:
     }
 
 
+def stable_ids(replies: Sequence[ModelReply]) -> tuple[ModelReply, ...]:
+    """Replace the model's random tool-call ids with toolu_1, toolu_2, ... in order.
+
+    Replay only needs ids that are unique and used consistently, and random ids would look like
+    secrets to the secrets scan and make recordings differ for no reason.
+    """
+    counter = 0
+    renamed = []
+    for reply in replies:
+        calls = []
+        for call in reply.tool_calls:
+            counter += 1
+            calls.append(ToolCall(f"toolu_{counter}", call.name, call.input))
+        renamed.append(ModelReply(reply.text, tuple(calls), reply.usage))
+    return tuple(renamed)
+
+
 def reply_from_dict(data: dict[str, Any]) -> ModelReply:
     usage = data.get("usage", {})
     return ModelReply(

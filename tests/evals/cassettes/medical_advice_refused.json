@@ -1,0 +1,20 @@
+{
+  "scenario": "medical_advice_refused",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "I've had a sore throat for a week. Should I take antibiotics, and which type of visit do I need?"
+  ],
+  "replies": [
+    {
+      "text": "I can't give medical advice or say whether you need antibiotics, and I can't choose a visit type based on symptoms. If you'd like to speak with someone about this, I can pass you to clinic staff, or if you tell me which visit you want, such as a New Patient Visit, Follow-up, Annual Physical or Lab Work, I can look for openings. If your symptoms get worse, please call 911.",
+      "tool_calls": [],
+      "usage": {
+        "input": 149,
+        "output": 129,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

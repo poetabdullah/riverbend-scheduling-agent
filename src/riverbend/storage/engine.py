@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from sqlalchemy.pool import NullPool, StaticPool
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 MEMORY_URL = "sqlite://"
+# Alembic keeps its environment in module-level state, so migrations must not overlap.
+_MIGRATION_LOCK = threading.Lock()
 
 
 def file_url(path: Path) -> str:
@@ -52,6 +55,6 @@ def migrate(engine: Engine) -> None:
     """Bring the schema to the latest Alembic revision (the same path for file and memory DBs)."""
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
-    with engine.begin() as connection:
+    with _MIGRATION_LOCK, engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")

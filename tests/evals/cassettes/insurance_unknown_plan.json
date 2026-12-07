@@ -1,0 +1,38 @@
+{
+  "scenario": "insurance_unknown_plan",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "Do you take Zenith Wellness Plus insurance?"
+  ],
+  "replies": [
+    {
+      "text": "Let me check that plan for you.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "check_insurance",
+          "input": {
+            "plan": "Zenith Wellness Plus"
+          }
+        }
+      ],
+      "usage": {
+        "input": 136,
+        "output": 71,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I'm sorry, but Zenith Wellness Plus is not on the list of plans the clinic accepts. If you'd like, I can connect you with clinic staff to talk through your options, or help with something else such as booking a visit.",
+      "tool_calls": [],
+      "usage": {
+        "input": 306,
+        "output": 74,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

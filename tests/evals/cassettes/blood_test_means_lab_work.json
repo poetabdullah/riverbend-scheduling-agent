@@ -1,0 +1,40 @@
+{
+  "scenario": "blood_test_means_lab_work",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "I need to get a blood test done next week."
+  ],
+  "replies": [
+    {
+      "text": "A blood test is Lab Work, so I'll look for openings next week.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "find_slots",
+          "input": {
+            "type": "lab-work",
+            "when": "next week",
+            "next_range": false
+          }
+        }
+      ],
+      "usage": {
+        "input": 129,
+        "output": 119,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I have Lab Work openings on Monday 14 December at 8:00 AM MST, Tuesday 15 December at 12:30 PM MST, Wednesday 16 December at 4:45 PM MST, Friday 18 December at 8:00 AM MST, and Saturday 19 December at 11:00 AM MST. Which one suits you, and is the appointment for you, the person typing?",
+      "tool_calls": [],
+      "usage": {
+        "input": 581,
+        "output": 129,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

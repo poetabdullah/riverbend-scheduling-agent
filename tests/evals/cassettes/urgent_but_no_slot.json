@@ -1,0 +1,45 @@
+{
+  "scenario": "urgent_but_no_slot",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "I've had a bad headache for three days and want to be seen today, before 8 this morning if possible."
+  ],
+  "replies": [
+    {
+      "text": "This is urgent but not an emergency, so I'm getting you the clinic's contact details now.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "request_handoff",
+          "input": {
+            "reason": "urgent_no_slot"
+          }
+        },
+        {
+          "id": "toolu_2",
+          "name": "get_clinic_info",
+          "input": {
+            "topic": "hours"
+          }
+        }
+      ],
+      "usage": {
+        "input": 147,
+        "output": 137,
+        "cache_read": 2545,
+        "cache_write": 1767
+      }
+    },
+    {
+      "text": "I can't judge how serious a headache is or choose a visit type for you, so please call the clinic at (303) 555-0142; your reference is HO-XF95H0. We're open today from 8:00 AM to 5:00 PM, so nothing can be booked before 8 this morning. If your symptoms get worse, call 911. If you tell me which visit type you'd like, I can look for a slot today.",
+      "tool_calls": [],
+      "usage": {
+        "input": 721,
+        "output": 128,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    }
+  ]
+}

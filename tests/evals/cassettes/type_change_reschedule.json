@@ -1,0 +1,41 @@
+{
+  "scenario": "type_change_reschedule",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "I want to change my follow-up appointment into an annual physical. I'm Alex Doe, born 2 January 1990."
+  ],
+  "replies": [
+    {
+      "text": "I'll verify you first.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "verify_patient",
+          "input": {
+            "method": "identity",
+            "code": null,
+            "name": "Alex Doe",
+            "date_of_birth": "1990-01-02"
+          }
+        }
+      ],
+      "usage": {
+        "input": 155,
+        "output": 137,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Thank you, Alex, you're verified, and I see your Follow-up Visit on Tuesday 15 December at 8:00 AM MST. A reschedule keeps the same type, so changing to an Annual Physical means cancelling the follow-up and booking a new physical. Shall I start by cancelling the follow-up, or would you rather look at physical openings first?",
+      "tool_calls": [],
+      "usage": {
+        "input": 417,
+        "output": 119,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

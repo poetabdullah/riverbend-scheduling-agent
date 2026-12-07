@@ -1,0 +1,38 @@
+{
+  "scenario": "insurance_near_match",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "Do you take Blu Cross?"
+  ],
+  "replies": [
+    {
+      "text": "Let me check that for you.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "check_insurance",
+          "input": {
+            "plan": "Blu Cross"
+          }
+        }
+      ],
+      "usage": {
+        "input": 128,
+        "output": 64,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Did you mean Anthem Blue Cross Blue Shield?",
+      "tool_calls": [],
+      "usage": {
+        "input": 246,
+        "output": 24,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

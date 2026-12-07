@@ -1,0 +1,137 @@
+{
+  "scenario": "failed_verification_blocked",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "patient_turns": [
+    "Please cancel my appointment. My confirmation code is ZZZZ2222.",
+    "Sorry, I misread it. It's QQQQ3333.",
+    "Maybe it was MMMM4444?",
+    "Let me try VVVV5555."
+  ],
+  "replies": [
+    {
+      "text": "Let me verify that code first.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "verify_patient",
+          "input": {
+            "method": "code",
+            "code": "ZZZZ2222",
+            "name": null,
+            "date_of_birth": null
+          }
+        }
+      ],
+      "usage": {
+        "input": 143,
+        "output": 134,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I couldn't find an appointment with that code. Could you check it and try again, or give me your full name and date of birth instead?",
+      "tool_calls": [],
+      "usage": {
+        "input": 355,
+        "output": 39,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "No problem, let me check that one.",
+      "tool_calls": [
+        {
+          "id": "toolu_2",
+          "name": "verify_patient",
+          "input": {
+            "method": "code",
+            "code": "QQQQ3333",
+            "name": null,
+            "date_of_birth": null
+          }
+        }
+      ],
+      "usage": {
+        "input": 414,
+        "output": 134,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I couldn't find an appointment with that code either. You can give me your full name and date of birth to verify you that way, or I can pass you to clinic staff. Which would you prefer?",
+      "tool_calls": [],
+      "usage": {
+        "input": 626,
+        "output": 57,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Let me try that one.",
+      "tool_calls": [
+        {
+          "id": "toolu_3",
+          "name": "verify_patient",
+          "input": {
+            "method": "code",
+            "code": "MMMM4444",
+            "name": null,
+            "date_of_birth": null
+          }
+        }
+      ],
+      "usage": {
+        "input": 696,
+        "output": 130,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "That code didn't match either. If you can't find the right code, I can verify you with your full name and date of birth instead. Would you like to do that, or should I pass you to clinic staff?",
+      "tool_calls": [],
+      "usage": {
+        "input": 904,
+        "output": 57,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Sure, checking that one.",
+      "tool_calls": [
+        {
+          "id": "toolu_4",
+          "name": "verify_patient",
+          "input": {
+            "method": "code",
+            "code": "VVVV5555",
+            "name": null,
+            "date_of_birth": null
+          }
+        }
+      ],
+      "usage": {
+        "input": 972,
+        "output": 132,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I'm sorry, but verification is now blocked for this session, so I can't cancel the appointment myself. I can hand you to clinic staff who can help. Shall I do that?",
+      "tool_calls": [],
+      "usage": {
+        "input": 1189,
+        "output": 57,
+        "cache_read": 4312,
+        "cache_write": 0
+      }
+    }
+  ]
+}

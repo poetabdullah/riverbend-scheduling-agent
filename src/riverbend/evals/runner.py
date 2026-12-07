@@ -11,7 +11,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from riverbend.agent.client import ApiClient
-from riverbend.agent.model import Model, Usage
+from riverbend.agent.model import Model, Usage, account_problem
 from riverbend.agent.orchestrator import Agent
 from riverbend.agent.prompt import load_system_prompt
 from riverbend.agent.tools import ToolTrace
@@ -19,7 +19,7 @@ from riverbend.agent.voice import voice_problems
 from riverbend.api.app import create_app
 from riverbend.clock import FixedClock
 from riverbend.domain.config import ClinicConfig, Settings, load_seed
-from riverbend.evals.cassette import Cassette, RecordingModel, ReplayModel
+from riverbend.evals.cassette import Cassette, RecordingModel, ReplayModel, stable_ids
 from riverbend.evals.scenario import Scenario, Seed, World
 from riverbend.storage.engine import MEMORY_URL
 
@@ -44,6 +44,7 @@ class RunResult:
     usage: list[Usage] = field(default_factory=list)
     model_calls: int = 0
     model_errors: list[str] = field(default_factory=list)
+    account_problem: str | None = None  # set when the account, not the agent, is the problem
 
     @property
     def passed(self) -> bool:
@@ -136,6 +137,9 @@ def run_scenario(scenario: Scenario, model: Model, seed_path: Path) -> RunResult
         result.usage = [stat.usage for stat in agent.stats]
         result.model_calls = len(agent.stats)
         result.model_errors = [f.describe() for f in agent.model_errors]
+        result.account_problem = next(
+            (p for f in agent.model_errors if (p := account_problem(f))), None
+        )
         world.turns = result.turns
         result.failures = evaluate(scenario, world, result)
         return result
@@ -150,7 +154,9 @@ def record(
     """Run against a live model and keep its replies as a cassette."""
     recorder = RecordingModel(live_model)
     result = run_scenario(scenario, recorder, seed_path)
-    cassette = Cassette(scenario.id, "recorded", model_id, scenario.turns, tuple(recorder.replies))
+    cassette = Cassette(
+        scenario.id, "recorded", model_id, scenario.turns, stable_ids(recorder.replies)
+    )
     return result, cassette
 
 

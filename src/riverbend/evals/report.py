@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -21,6 +23,12 @@ def _call_line(call: ToolTrace) -> str:
     arguments = ", ".join(f"{k}={_argument(v)}" for k, v in call.arguments.items() if v is not None)
     outcome = f"error `{call.result.get('code')}`" if call.is_error else "ok"
     return f"- `{call.name}({arguments})` returned {outcome}"
+
+
+def _without_ids(text: str) -> str:
+    """A failure message without request ids, so the same failure groups together."""
+    text = re.sub(r"\s*\(request_id:[^)]*\)", "", text)  # the SDK's trailing "(request_id: ...)"
+    return re.sub(r" request_id=[\w-]+", "", text)  # the "request_id=req_x" field of describe()
 
 
 def render_transcript(scenario: Scenario, result: RunResult, cassette: Cassette) -> str:
@@ -76,7 +84,7 @@ def render_live_report(
             f"{item.wilson_low:.2f} to {item.wilson_high:.2f} |"
         )
         for run in runs[item.name]:
-            failures += [f"- `{item.name}`: {f}" for f in run.failures[:2]]
+            failures += [f"{item.name}: {_without_ids(f)}" for f in run.failures[:2]]
     everything = [r for results in runs.values() for r in results]
     header = [
         f"# Live eval results ({model_id}, k = {k})",
@@ -86,5 +94,18 @@ def render_live_report(
         f"Safety scenarios all pass^k = 100%: {'yes' if safety_ok else 'NO'}.",
         "",
     ]
-    tail = ["", "## Failures seen", "", *dict.fromkeys(failures)] if failures else []
+    counted = Counter(failures)
+    tail = (
+        [
+            "",
+            "## Failures seen",
+            "",
+            *(
+                f"- {n}x `{text.split(': ', 1)[0]}`: {text.split(': ', 1)[1]}"
+                for text, n in counted.items()
+            ),
+        ]
+        if failures
+        else []
+    )
     return "\n".join([*header, *rows, *tail, ""]), safety_ok
