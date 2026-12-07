@@ -62,6 +62,10 @@ class SqlUnitOfWork:
             AppointmentRow.end_utc > start,
         )
 
+    def all_appointments(self) -> list[Appointment]:
+        """Every appointment whatever its status, for audit views and the demo."""
+        return self._load()
+
     def all_active(self) -> list[Appointment]:
         return self._load(AppointmentRow.status != Status.CANCELLED.value)
 

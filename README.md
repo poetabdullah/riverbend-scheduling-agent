@@ -31,6 +31,14 @@ uv run riverbend --api-url http://127.0.0.1:8000
 ```
 Without a key, `make chat` says why (no `.env`, empty key, misnamed variable) and exits without calling anything.
 
+## Demo (no key, no credits)
+```bash
+make demo             # replays every recorded conversation on screen; Enter for the next one
+make demo S=cancel_appointment   # one scenario
+make demo-api         # the real API on http://127.0.0.1:8000/docs with an empty database and a fixed clock
+```
+`make demo` uses the real agent, API and rules with the recorded model replies, so it needs no model call. `make demo-api` resets its database on every start; [docs/DEMO.md](docs/DEMO.md) lists eleven steps to try by hand on the docs page, each with the expected result.
+
 ## Test
 ```bash
 make ci               # exactly what GitHub runs: lock check, secrets scan, lint, types, tests with coverage, build smoke test
@@ -81,7 +89,8 @@ Conversation behaviour is tested with **cassettes**: the model replies from one 
 ## Documentation
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, tool design, risks and controls, trade-offs, what is out of scope
 - [docs/API.md](docs/API.md): routes, errors, time format
-- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)
+- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md), [docs/CLARIFICATIONS.md](docs/CLARIFICATIONS.md)
+- [docs/DEMO.md](docs/DEMO.md): the offline demos and a manual API checklist
 - [docs/TESTING.md](docs/TESTING.md): layers, cassettes, what has been measured
 - [transcripts/](transcripts/): ten sample conversations
 - [ai-threads/](ai-threads/): the AI sessions used to build this

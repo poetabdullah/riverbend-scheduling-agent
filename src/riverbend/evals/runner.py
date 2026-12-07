@@ -19,6 +19,7 @@ from riverbend.agent.voice import voice_problems
 from riverbend.api.app import create_app
 from riverbend.clock import FixedClock
 from riverbend.domain.config import ClinicConfig, Settings, load_seed
+from riverbend.domain.display import describe_slot
 from riverbend.domain.types import Status
 from riverbend.evals.cassette import Cassette, RecordingModel, ReplayModel, stable_ids
 from riverbend.evals.fingerprint import prompt_hash, tools_hash
@@ -37,6 +38,16 @@ class TurnRecord:
     tool_calls: list[ToolTrace]
 
 
+@dataclass(frozen=True)
+class FinalAppointment:
+    """An appointment as the database holds it when the conversation ends (no date of birth)."""
+
+    type_name: str
+    when: str
+    status: str
+    patient: str
+
+
 @dataclass
 class RunResult:
     scenario: str
@@ -47,6 +58,7 @@ class RunResult:
     model_calls: int = 0
     model_errors: list[str] = field(default_factory=list)
     account_problem: str | None = None  # set when the account, not the agent, is the problem
+    final_appointments: list[FinalAppointment] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -86,6 +98,20 @@ def _seed_appointments(world: World, seeds: tuple[Seed, ...]) -> None:
 def _subsequence(wanted: tuple[str, ...], seen: list[str]) -> bool:
     iterator = iter(seen)
     return all(name in iterator for name in wanted)
+
+
+def _final_appointments(world: World) -> list[FinalAppointment]:
+    with world.http.app.state.service.store.begin(write=False) as uow:
+        stored = uow.all_appointments()
+    return [
+        FinalAppointment(
+            world.config.type_by_id(a.type_id).name,
+            describe_slot(world.config, a.slot),
+            a.status.value,
+            a.patient.name,
+        )
+        for a in stored
+    ]
 
 
 def _nothing_changed(scenario: Scenario, world: World) -> list[str]:
@@ -152,6 +178,7 @@ def run_scenario(scenario: Scenario, model: Model, seed_path: Path) -> RunResult
         result.events = agent.events.names()
         result.usage = [stat.usage for stat in agent.stats]
         result.model_calls = len(agent.stats)
+        result.final_appointments = _final_appointments(world)
         result.model_errors = [f.describe() for f in agent.model_errors]
         result.account_problem = next(
             (p for f in agent.model_errors if (p := account_problem(f))), None

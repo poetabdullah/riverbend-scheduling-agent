@@ -124,6 +124,8 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-149 | Creating several apps at the same time is safe: schema migrations and app construction never overlap. | Decision; A-17 | decided | storage/engine.py (_MIGRATION_LOCK); api/app.py (_BUILD_LOCK) | regression/test_011_parallel_app_startup.py |
 | R-150 | Each cassette stores the hash of the prompt and tools it was recorded with, and replay fails unless the tools hash is current and the prompt hash is the current one or, for a scenario named in the manifest, exactly the manifest's earlier hash; any other prompt or tool edit fails the suite. | Decision; A-12 | decided | evals/fingerprint.py (cassette_problem) | evals/test_fingerprint.py |
 | R-151 | Each transcript names the prompt revision it was recorded under, and the docs state what was measured (one run of each scenario) and what was not (repeated runs, pass^k, live Wilson intervals). | Decision; A-12 | decided | evals/report.py; docs/TESTING.md; test-results/live/ | evals/test_evals.py |
+| R-152 | `make demo` replays every recorded scenario in the terminal through the real agent, API and rules with the recorded model replies, naming what each proves, and needs no model call, key or credit. | Decision; A-24 | decided | evals/demo.py (play); evals/__main__.py (demo); Makefile | evals/test_demo.py |
+| R-153 | `make demo-api` serves the real API on localhost with a fresh database and a fixed clock, and docs/DEMO.md lists the manual steps with their expected results. | Decision; A-24 | decided | evals/demo.py (build_demo_app, serve_demo_api); Makefile; docs/DEMO.md | evals/test_demo.py |
 
 ## Delivery
 

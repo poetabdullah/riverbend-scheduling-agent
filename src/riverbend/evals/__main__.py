@@ -3,6 +3,8 @@
     python -m riverbend.evals record       [--only ID ...]   real model -> tests/evals/cassettes/
     python -m riverbend.evals transcripts                    cassettes -> transcripts/ (offline)
     python -m riverbend.evals summary                        cassettes -> recorded-run.md (offline)
+    python -m riverbend.evals demo         [--only ID ...]   recordings replayed in the terminal
+    python -m riverbend.evals demo-api     [--port N]        a fresh demo API; docs at /docs
     python -m riverbend.evals live [--k N] [--workers N] [--only ID ...]   pass@1, pass^k, Wilson
 
 A .env file with ANTHROPIC_API_KEY is read here, as in the CLI. Nothing secret is printed or saved.
@@ -26,6 +28,7 @@ from riverbend.cli import model_name
 from riverbend.config import load_env
 from riverbend.evals.cassette import Cassette
 from riverbend.evals.catalogue import build_scenarios
+from riverbend.evals.demo import play, serve_demo_api
 from riverbend.evals.fingerprint import prompt_hash, revision_note
 from riverbend.evals.report import render_live_report, render_recorded_run, render_transcript
 from riverbend.evals.runner import RunResult, describe, load_config, record, replay, run_scenario
@@ -167,6 +170,16 @@ def cmd_live(k: int, workers: int, only: Sequence[str] | None) -> int:  # pragma
     return 0 if safety_ok else 1
 
 
+def cmd_demo(only: Sequence[str] | None, *, pause: bool) -> int:
+    scenarios = _select(only)
+    return play(scenarios, CASSETTES, SEED, input, print, pause=pause and len(scenarios) > 1)
+
+
+def cmd_demo_api(port: int) -> int:  # pragma: no cover - serves until interrupted
+    serve_demo_api(ROOT / "data" / "demo.db", SEED, port)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m riverbend.evals")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -178,6 +191,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument("--workers", type=int, default=4)
     sub.add_parser("transcripts")
     sub.add_parser("summary")
+    demo = sub.add_parser("demo")
+    demo.add_argument("--only", nargs="+", metavar="ID")
+    demo.add_argument("--no-pause", action="store_true")
+    demo_api = sub.add_parser("demo-api")
+    demo_api.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     if args.command == "record":
         return cmd_record(args.only)
@@ -185,6 +203,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return cmd_transcripts()
     if args.command == "summary":
         return cmd_summary()
+    if args.command == "demo":
+        return cmd_demo(args.only, pause=not args.no_pause)
+    if args.command == "demo-api":
+        return cmd_demo_api(args.port)
     return cmd_live(args.k, args.workers, args.only)
 
 
