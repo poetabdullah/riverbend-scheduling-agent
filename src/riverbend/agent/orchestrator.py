@@ -95,6 +95,7 @@ class Agent:
         """Process one patient message and return the reply to speak or print."""
         state = self.state
         state.turn += 1
+        state.note_patient_text(text)
         local = self.clock.now().astimezone(self._zone)
         state.today, state.zone_label = local.date(), local.tzname() or ""
         state.notes = []
