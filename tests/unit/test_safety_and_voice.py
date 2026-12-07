@@ -4,7 +4,12 @@ import pytest
 
 from riverbend.agent.events import initials, redact
 from riverbend.agent.safety import SafetyKind, check_safety, safety_message
-from riverbend.agent.voice import voice_problems
+from riverbend.agent.voice import (
+    has_markdown,
+    over_length_target,
+    sentence_count,
+    voice_problems,
+)
 
 
 @pytest.mark.parametrize(
@@ -113,6 +118,29 @@ def test_markdown_is_flagged(reply: str) -> None:
 def test_more_than_three_sentences_is_flagged() -> None:
     problems = voice_problems("One. Two. Three. Four.")
     assert problems == ["4 sentences (aim for 3 or fewer)"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "count"),
+    [
+        ("", 0),
+        ("One.", 1),
+        ("One. Two. Three.", 3),
+        ("One. Two. Three. Four.", 4),
+        ("Is it? Yes! Good.   Fine.", 4),
+        ("No end punctuation", 1),
+    ],
+)
+def test_sentences_are_counted_and_three_is_on_target(reply: str, count: int) -> None:
+    assert sentence_count(reply) == count
+    assert over_length_target(reply) is (count > 3)
+
+
+def test_length_and_markdown_are_judged_separately() -> None:
+    assert has_markdown("**Bold**") is True
+    assert over_length_target("**Bold**") is False
+    assert has_markdown("One. Two. Three. Four.") is False
+    assert over_length_target("One. Two. Three. Four.") is True
 
 
 def test_audit_redaction_masks_names_dates_and_codes() -> None:

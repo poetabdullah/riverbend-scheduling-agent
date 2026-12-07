@@ -11,7 +11,7 @@ make demo                    # all 24 scenarios (Ctrl-D stops)
 make demo S=type_change_reschedule   # one scenario; S is a scenario name
 ```
 
-The patient lines and agent replies are recorded from real runs. The agent loop, the tools, the API, the rules and the database run live in your terminal. Confirmation codes and ids are generated fresh on each replay, so a code quoted in a recorded reply can differ from the one in its tool result.
+The patient lines and agent replies are recorded from real runs. The agent loop, the tools, the API, the rules and the database run live in your terminal. The API hands out the confirmation codes and handoff references the recorded replies quote, so a tool result and the reply that repeats it show the same value.
 
 ## 2. Try the API by hand: `make demo-api`
 

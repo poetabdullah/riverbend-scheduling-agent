@@ -21,7 +21,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from riverbend.clock import Clock, SystemClock
 from riverbend.domain.config import Settings, load_seed
 from riverbend.domain.scheduling import PartOfDay, SlotFilter
-from riverbend.domain.verification import AttemptTracker, GrantStore
+from riverbend.domain.verification import (
+    AttemptTracker,
+    GrantStore,
+    new_confirmation_code,
+    new_handoff_reference,
+)
 from riverbend.storage.engine import MEMORY_URL, file_url, make_engine, migrate
 from riverbend.storage.repository import Store
 from riverbend.storage.sql import SqlStore
@@ -65,6 +70,8 @@ def build_service(
     settings: Settings,
     seed_path: Path,
     sleep: Callable[[float], None],
+    code_source: Callable[[], str] = new_confirmation_code,
+    reference_source: Callable[[], str] = new_handoff_reference,
 ) -> Service:
     config = load_seed(seed_path)
     service = Service(
@@ -75,6 +82,8 @@ def build_service(
         grants=GrantStore(clock, settings),
         attempts=AttemptTracker(clock, settings),
         sleep=sleep,
+        code_source=code_source,
+        reference_source=reference_source,
     )
     service.reconcile_with_seed()
     return service
@@ -92,6 +101,8 @@ def _build_app(  # noqa: C901 - one function registering the documented routes
     settings: Settings | None = None,
     seed_path: Path | None = None,
     sleep: Callable[[float], None] = real_sleep,
+    code_source: Callable[[], str] = new_confirmation_code,
+    reference_source: Callable[[], str] = new_handoff_reference,
 ) -> FastAPI:
     """Build the API. Defaults come from the environment; tests pass an in-memory database."""
     environ = os.environ
@@ -107,6 +118,8 @@ def _build_app(  # noqa: C901 - one function registering the documented routes
         settings=settings or settings_from_env(environ),
         seed_path=seed_path or seed_path_from_env(environ),
         sleep=sleep,
+        code_source=code_source,
+        reference_source=reference_source,
     )
     app = FastAPI(title="Riverbend scheduling API", version="1.0.0")
     app.state.service = service
@@ -244,9 +257,19 @@ def create_app(
     settings: Settings | None = None,
     seed_path: Path | None = None,
     sleep: Callable[[float], None] = real_sleep,
+    code_source: Callable[[], str] = new_confirmation_code,
+    reference_source: Callable[[], str] = new_handoff_reference,
 ) -> FastAPI:
-    """Build the API. Defaults come from the environment; tests pass an in-memory database."""
+    """Build the API. Defaults come from the environment; tests pass an in-memory database.
+
+    `code_source` and `reference_source` are for offline replays only (R-154)."""
     with _BUILD_LOCK:
         return _build_app(
-            db_url=db_url, clock=clock, settings=settings, seed_path=seed_path, sleep=sleep
+            db_url=db_url,
+            clock=clock,
+            settings=settings,
+            seed_path=seed_path,
+            sleep=sleep,
+            code_source=code_source,
+            reference_source=reference_source,
         )

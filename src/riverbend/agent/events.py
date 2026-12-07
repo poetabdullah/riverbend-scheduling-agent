@@ -15,7 +15,8 @@ FLOW_COMPLETED = "flow_completed"
 FLOW_ABANDONED = "flow_abandoned"
 HANDOFF = "handoff"
 SAFETY_TRIGGER = "safety_trigger"
-VOICE_STYLE = "voice_style_violation"
+REPLY_HAS_MARKDOWN = "reply_has_markdown"  # a defect: the evals fail on it
+REPLY_LENGTH_OVER_TARGET = "reply_length_over_target"  # a target, counted but never a gate
 
 
 def initials(name: str) -> str:

@@ -17,8 +17,9 @@ from zoneinfo import ZoneInfo
 from riverbend.agent.client import ApiClient, ApiProblem
 from riverbend.agent.events import (
     FLOW_ABANDONED,
+    REPLY_HAS_MARKDOWN,
+    REPLY_LENGTH_OVER_TARGET,
     SAFETY_TRIGGER,
-    VOICE_STYLE,
     EventLog,
     audit_log,
 )
@@ -26,7 +27,7 @@ from riverbend.agent.model import Model, ModelError, ModelFailure, Usage
 from riverbend.agent.safety import check_safety, safety_message
 from riverbend.agent.state import ConversationState
 from riverbend.agent.tools import ToolBox, ToolResult, ToolTrace, tool_definitions
-from riverbend.agent.voice import voice_problems
+from riverbend.agent.voice import has_markdown, over_length_target, sentence_count
 from riverbend.clock import Clock
 from riverbend.domain.affirmation import is_explicit_affirmation
 
@@ -106,9 +107,12 @@ class Agent:
             return safety_message(kind)
         self._apply_affirmation_gate(text)
         reply = self._converse(text)
-        problems = voice_problems(reply)
-        if problems:
-            self.events.record(VOICE_STYLE, state.session_id, problems=problems)
+        if has_markdown(reply):
+            self.events.record(REPLY_HAS_MARKDOWN, state.session_id)
+        if over_length_target(reply):
+            self.events.record(
+                REPLY_LENGTH_OVER_TARGET, state.session_id, sentences=sentence_count(reply)
+            )
         return reply
 
     def interrupt(self) -> None:

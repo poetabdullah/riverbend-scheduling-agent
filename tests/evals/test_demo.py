@@ -3,6 +3,7 @@ starts empty with a fixed clock. No model call is possible here, and none is mad
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,27 @@ def test_a_failing_scenario_is_reported_and_the_exit_code_is_nonzero(
     assert play(chosen, tmp_path, SEED, screen.read, screen.write, pause=False) == 1
     assert "Checks: " in screen.text
     assert "all passed" not in screen.text
+
+
+def test_the_code_in_a_tool_result_is_the_code_the_reply_quotes(scenarios: list[Scenario]) -> None:
+    screen = Screen()
+    play(pick(scenarios, "book_followup"), CASSETTES, SEED, screen.read, screen.write)
+    from_tool = re.search(r"is booked, code (\S+)", screen.text)
+    assert from_tool is not None
+    code = from_tool.group(1)
+    spoken = screen.text.split("AGENT", 3)[-1]  # the replies that follow the tool call
+    assert f"confirmation code is {code}" in " ".join(spoken.split())
+    assert "can differ" not in screen.text  # there is nothing left to apologise for
+
+
+def test_the_reference_in_a_handoff_result_is_the_one_the_reply_quotes(
+    scenarios: list[Scenario],
+) -> None:
+    screen = Screen()
+    play(pick(scenarios, "out_of_scope_handoff"), CASSETTES, SEED, screen.read, screen.write)
+    shown = " ".join(screen.text.split())
+    assert re.search(r"HO-[0-9A-Z]{6}", shown) is not None
+    assert len(set(re.findall(r"HO-[0-9A-Z]{6}", shown))) == 1  # one reference, said and shown
 
 
 def test_playing_nothing_is_not_an_error() -> None:

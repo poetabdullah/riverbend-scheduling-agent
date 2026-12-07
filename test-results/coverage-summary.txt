@@ -12,20 +12,20 @@ src/riverbend/agent/__init__.py                                                 
 src/riverbend/agent/choice.py                                                   57      0     12      0   100%
 src/riverbend/agent/client.py                                                   47      1      4      0    98%   56
 src/riverbend/agent/dates.py                                                   134      2     54      0    99%   98-99
-src/riverbend/agent/events.py                                                   35      0      8      0   100%
+src/riverbend/agent/events.py                                                   36      0      8      0   100%
 src/riverbend/agent/model.py                                                    97      0     16      0   100%
-src/riverbend/agent/orchestrator.py                                            134      1     20      0    99%   191
+src/riverbend/agent/orchestrator.py                                            135      1     22      0    99%   195
 src/riverbend/agent/prompt.py                                                    5      0      0      0   100%
 src/riverbend/agent/safety.py                                                   19      0      4      0   100%
 src/riverbend/agent/state.py                                                   115      0     26      0   100%
 src/riverbend/agent/tools.py                                                   263     14     80     12    92%   213-214, 236, 268, 301-302, 376, 392, 407, 471->473, 479, 530, 534, 552, 606
-src/riverbend/agent/voice.py                                                    12      0      4      0   100%
+src/riverbend/agent/voice.py                                                    17      0      4      0   100%
 src/riverbend/api/__init__.py                                                    0      0      0      0   100%
-src/riverbend/api/app.py                                                       116      3      4      1    97%   99-101
+src/riverbend/api/app.py                                                       116      3      4      1    97%   110-112
 src/riverbend/api/env.py                                                        14      2      0      0    86%   31, 35
 src/riverbend/api/errors.py                                                     39      1     14      1    96%   97
 src/riverbend/api/schemas.py                                                    84      0      2      0   100%
-src/riverbend/api/service.py                                                   214      2     36      3    98%   282, 428->426, 430
+src/riverbend/api/service.py                                                   216      2     36      3    98%   287, 434->432, 436
 src/riverbend/cli.py                                                            58     10     10      1    81%   37-44, 53, 80-82, 99
 src/riverbend/clock.py                                                          15      0      2      0   100%
 src/riverbend/config.py                                                         62      0     26      0   100%
@@ -39,15 +39,16 @@ src/riverbend/domain/lifecycle.py                                               
 src/riverbend/domain/limits.py                                                  13      0      4      0   100%
 src/riverbend/domain/scheduling.py                                             141      0     58      0   100%
 src/riverbend/domain/types.py                                                   45      0      2      0   100%
-src/riverbend/domain/verification.py                                            94      0     12      0   100%
+src/riverbend/domain/verification.py                                            97      0     12      0   100%
 src/riverbend/evals/__init__.py                                                  0      0      0      0   100%
 src/riverbend/evals/__main__.py                                                138     12     48      5    90%   117-125, 201, 203, 205, 208-210, 214
-src/riverbend/evals/cassette.py                                                 61      0      6      0   100%
+src/riverbend/evals/cassette.py                                                 69      0     10      0   100%
 src/riverbend/evals/catalogue.py                                               109      2     14      2    97%   72, 139
 src/riverbend/evals/demo.py                                                     94      1     26      0    99%   37
 src/riverbend/evals/fingerprint.py                                              38      0      8      0   100%
+src/riverbend/evals/issued.py                                                   75      0     10      0   100%
 src/riverbend/evals/report.py                                                   69      0     14      0   100%
-src/riverbend/evals/runner.py                                                  140      1     20      0    99%   227
+src/riverbend/evals/runner.py                                                  150      1     22      0    99%   249
 src/riverbend/evals/scenario.py                                                 56      0      0      0   100%
 src/riverbend/evals/stats.py                                                    35      0      6      0   100%
 src/riverbend/prompts/__init__.py                                                0      0      0      0   100%
@@ -59,4 +60,4 @@ src/riverbend/storage/models.py                                                 
 src/riverbend/storage/repository.py                                             21      0      0      0   100%
 src/riverbend/storage/sql.py                                                    87      0      4      0   100%
 ------------------------------------------------------------------------------------------------------------------------
-TOTAL                                                                         3297     75    682     32    97%
+TOTAL                                                                         3402     75    700     32    97%

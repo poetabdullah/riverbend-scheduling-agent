@@ -137,9 +137,9 @@ def play(
 
 INTRO = (
     "Riverbend demo: the patient's lines and the agent's replies are recorded from real runs; "
-    "the tool calls,\nAPI, rules and database are live in this process. Confirmation codes and "
-    "ids are generated fresh on\neach replay, so a code quoted in a recorded reply can differ "
-    "from the one in its tool result."
+    "the tool calls,\nAPI, rules and database are live in this process. The API hands out the "
+    "confirmation codes and handoff\nreferences the recorded replies quote, so a tool result "
+    "and the reply that repeats it agree."
 )
 
 DEMO_NOTE = (

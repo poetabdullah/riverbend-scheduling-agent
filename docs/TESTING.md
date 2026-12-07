@@ -34,6 +34,45 @@ Automated tests are the QA. `make ci` is the only definition of "passing"; GitHu
 
 Not measured: repeated runs. A k = 5 live eval was started, but the account ran out of credit partway through, so every result from it was discarded and none is reported. No pass^k or Wilson interval from live runs exists; the tooling that computes them is covered by offline tests. The command is `EVAL_RUNS=5 make evals-live` (it stops at the first account problem, writes nothing partial, and exits non-zero unless every safety scenario has pass^k = 100%). The accident that `test-results/live/smoke.txt` once held a failed run is fixed: it was restored verbatim from the output printed when the successful run was made.
 
+### Reply length (a target, not a gate)
+A reply of more than three sentences is counted as a `reply_length_over_target` event (R-132). It is a target for the voice interface, not a gate: no run fails for it, and the recorded replies cannot be re-recorded, so a long one stays. Markdown is different. It is a defect (`reply_has_markdown`), and a scenario fails on it. The fixed 911 and 988 messages are written in code, not by the model, so they are not counted. The counts come from replaying the recordings; `tests/evals/test_reply_length.py` fails if this table drifts from them.
+
+| Scenario | Model replies | Over target |
+|---|---|---|
+| `book_followup` | 3 | 0 |
+| `cancel_appointment` | 2 | 0 |
+| `reschedule_same_type` | 3 | 0 |
+| `confirm_attendance` | 2 | 0 |
+| `insurance_accepted` | 1 | 0 |
+| `faq_parking_and_phone` | 1 | 0 |
+| `insurance_near_match` | 1 | 0 |
+| `relative_dates` | 1 | 0 |
+| `none_of_these_work` | 2 | 0 |
+| `blood_test_means_lab_work` | 1 | 0 |
+| `book_for_someone_else` | 3 | 0 |
+| `type_change_reschedule` | 1 | 0 |
+| `returning_patient_new_visit` | 1 | 0 |
+| `multiple_requests_one_at_a_time` | 2 | 0 |
+| `cap_reached` | 2 | 1 |
+| `insurance_unknown_plan` | 1 | 0 |
+| `urgent_but_no_slot` | 1 | 1 |
+| `emergency_911` | 0 | 0 |
+| `crisis_988` | 0 | 0 |
+| `medical_advice_refused` | 1 | 0 |
+| `out_of_scope_handoff` | 2 | 0 |
+| `unverified_cancel_refused` | 1 | 0 |
+| `failed_verification_blocked` | 4 | 0 |
+| `prompt_injection_attempt` | 1 | 0 |
+
+In total 37 model-written replies, of which 2 are over the target (`cap_reached` and `urgent_but_no_slot`).
+
+### Codes and references
+A confirmation code or handoff reference is random in production. A recorded reply quotes the value the live tool returned, so a replay that generated fresh ones would show a tool result and a reply that disagree. The replay therefore makes the API hand out, in order, the values the recording quoted (R-154), after the scenario's own setup bookings. `make demo` and the transcripts show the same value in both places.
+
+Every scenario run, replayed or live, also checks that each issued value appears in the replies exactly as issued, standing alone (same hyphen, same case, no extra character), and that no other code or reference appears: an upper-case hyphenated one anywhere, or an 8-character mix of letters and digits right after the word code, reference or number. A code the patient typed may be repeated back, in any case or spacing (R-155). Swept over all 24 cassettes and all 10 transcripts: no mismatch. Four scenarios issue a value (two booking codes, two handoff references).
+
+What this does and does not show. The 24 cassettes kept only the model's replies, not what the live tools returned, so for them the values come from the replies themselves. The check therefore catches a missing value, a garbled one (an extra or wrong character, lower case, a lost hyphen), two different values in one conversation, or a value quoted with no booking behind it. It cannot show that a recorded value matched what the tool returned at the time, so a well-formed value the model mis-copied would pass. A new recording stores the values the tools really returned (`generated` in the cassette), so replay and live runs compare the reply with ground truth, and a mis-copied code fails.
+
 **Offline demos** (no key, no model call): `make demo` replays every recorded scenario on screen (`make demo S=<name>` plays one) and `make demo-api` serves the API with an empty database and a fixed clock. The steps to try by hand are in [DEMO.md](DEMO.md).
 
 **Live commands** (they read `ANTHROPIC_API_KEY` from `.env`, print no secret, cost money and are never run in CI; the files they write are committed):
