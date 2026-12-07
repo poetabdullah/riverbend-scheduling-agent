@@ -36,7 +36,7 @@ from riverbend.evals.catalogue import build_scenarios, spread_over_days
 from riverbend.evals.report import render_live_report, render_transcript
 from riverbend.evals.runner import RunResult, load_config, record, replay, run_scenario
 from riverbend.evals.scenario import FLOW, RULE, SAFETY, TRANSCRIPT, Scenario
-from tests.agent.conftest import pending_id
+from tests.agent.conftest import pending_id, tool_results
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "data" / "seed.json"
@@ -60,6 +60,11 @@ READ_BACK = (
 )
 
 
+def tell_the_code(messages: list[dict[str, Any]]) -> ModelReply:
+    code = tool_results(messages)[-1]["confirmation_code"]
+    return say(f"You're booked. Your confirmation code is {code}.")
+
+
 def scripted_booking(read_back: str = READ_BACK) -> ScriptedModel:
     return ScriptedModel(
         [
@@ -68,7 +73,7 @@ def scripted_booking(read_back: str = READ_BACK) -> ScriptedModel:
             PREPARE_JORDAN,
             say(read_back),
             commit,
-            say("You're booked."),
+            tell_the_code,
         ]
     )  # fmt: skip
 

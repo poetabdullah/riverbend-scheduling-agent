@@ -39,6 +39,7 @@ from riverbend.domain.verification import (
     match_code,
     match_identity,
     new_confirmation_code,
+    new_handoff_reference,
     normalise_code,
     require_match,
 )
@@ -74,6 +75,10 @@ class Service:
     grants: GrantStore
     attempts: AttemptTracker
     sleep: Callable[[float], None]
+    # Where codes and references come from. Production keeps the CSPRNG; the offline replays hand
+    # out the values a recording quoted, so a tool result and the reply that repeats it agree.
+    code_source: Callable[[], str] = new_confirmation_code
+    reference_source: Callable[[], str] = new_handoff_reference
 
     # ----- reference data -------------------------------------------------
 
@@ -242,7 +247,7 @@ class Service:
         )
 
     def handoff(self, session_id: str, reason: str) -> HandoffOut:
-        reference = f"HO-{new_confirmation_code()[:6]}"
+        reference = self.reference_source()
         with self.store.begin(write=True) as uow:
             uow.add_handoff(reference, session_id, reason, self.clock.now())
         return HandoffOut(
@@ -334,7 +339,8 @@ class Service:
         )
         appointment = Appointment(
             id=uuid4(),
-            code=self._unused_code(uow),
+            # A prepare shows a throwaway appointment; only a real booking draws from the source.
+            code=new_confirmation_code() if dry_run else self._unused_code(uow),
             type_id=request.type,
             slot=slot,
             patient=identity,
@@ -424,7 +430,7 @@ class Service:
 
     def _unused_code(self, uow: UnitOfWork) -> str:
         for _ in range(10):
-            code = new_confirmation_code()
+            code = self.code_source()
             if not uow.find_by_code(code):
                 return code
         raise ApiError(500, "code_generation_failed", "Could not create a code.", "Try again.")

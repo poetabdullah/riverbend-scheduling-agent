@@ -21,8 +21,14 @@ from riverbend.clock import FixedClock
 from riverbend.domain.config import ClinicConfig, Settings, load_seed
 from riverbend.domain.display import describe_slot
 from riverbend.domain.types import Status
+from riverbend.domain.verification import (
+    new_confirmation_code,
+    new_handoff_reference,
+    normalise_code,
+)
 from riverbend.evals.cassette import Cassette, RecordingModel, ReplayModel, stable_ids
 from riverbend.evals.fingerprint import prompt_hash, tools_hash
+from riverbend.evals.issued import Generated, ValueSource, value_problems
 from riverbend.evals.scenario import Scenario, Seed, World
 from riverbend.storage.engine import MEMORY_URL
 
@@ -59,6 +65,7 @@ class RunResult:
     model_errors: list[str] = field(default_factory=list)
     account_problem: str | None = None  # set when the account, not the agent, is the problem
     final_appointments: list[FinalAppointment] = field(default_factory=list)
+    issued: Generated = field(default_factory=Generated)  # codes and references the tools gave
 
     @property
     def passed(self) -> bool:
@@ -147,6 +154,7 @@ def evaluate(scenario: Scenario, world: World, result: RunResult) -> list[str]:
         if formatted:
             failures.append(f"reply is not voice-ready: {formatted[0]}")
     failures += [f"model error: {e}" for e in dict.fromkeys(result.model_errors)]
+    failures += value_problems(result.replies, result.issued, scenario.turns)
     if scenario.check is not None:
         failures += scenario.check(world)
     else:
@@ -154,21 +162,33 @@ def evaluate(scenario: Scenario, world: World, result: RunResult) -> list[str]:
     return failures
 
 
-def run_scenario(scenario: Scenario, model: Model, seed_path: Path) -> RunResult:
-    """Play the patient's lines through a fresh agent, API and database, then check the outcome."""
+def run_scenario(
+    scenario: Scenario, model: Model, seed_path: Path, replay_values: Generated | None = None
+) -> RunResult:
+    """Play the patient's lines through a fresh agent, API and database, then check the outcome.
+
+    `replay_values` are the codes and references a recording quoted: the API hands them out, in
+    order, to the conversation (not to the scenario's setup), so tool results match the replies."""
     clock = FixedClock(SIMULATED_NOW)
+    codes = ValueSource(new_confirmation_code, normalise_code)
+    references = ValueSource(new_handoff_reference)
     app = create_app(
         db_url=MEMORY_URL,
         clock=clock,
         settings=Settings(),
         seed_path=seed_path,
         sleep=lambda _seconds: None,
+        code_source=codes,
+        reference_source=references,
     )
     http = TestClient(app)
     try:
         agent = Agent(model, ApiClient(http, SESSION), clock, load_system_prompt())
         world = World(agent, http, clock, load_config(seed_path))
         _seed_appointments(world, scenario.seeds)
+        if replay_values is not None:
+            codes.load(replay_values.confirmation_codes)
+            references.load(replay_values.handoff_references)
         result = RunResult(scenario.id)
         for line in scenario.turns:
             before = len(agent.trace)
@@ -179,6 +199,7 @@ def run_scenario(scenario: Scenario, model: Model, seed_path: Path) -> RunResult
         result.usage = [stat.usage for stat in agent.stats]
         result.model_calls = len(agent.stats)
         result.final_appointments = _final_appointments(world)
+        result.issued = Generated.from_trace(agent.trace)
         result.model_errors = [f.describe() for f in agent.model_errors]
         result.account_problem = next(
             (p for f in agent.model_errors if (p := account_problem(f))), None
@@ -206,6 +227,7 @@ def record(
         stable_ids(recorder.replies),
         prompt_hash(),
         tools_hash(type_ids),
+        generated=result.issued,
     )
     return result, cassette
 
@@ -217,7 +239,7 @@ def replay(scenario: Scenario, cassette: Cassette, seed_path: Path) -> RunResult
         stale.failures.append("the scenario's patient lines changed; re-record the cassette")
         return stale
     model = ReplayModel(cassette)
-    result = run_scenario(scenario, model, seed_path)
+    result = run_scenario(scenario, model, seed_path, cassette.issued_values())
     if model.unused:
         result.failures.append(f"{model.unused} recorded replies were not used; re-record")
     return result

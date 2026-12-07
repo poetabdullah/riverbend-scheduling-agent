@@ -29,6 +29,14 @@ def new_confirmation_code(choice: Callable[[str], str] = secrets.choice) -> str:
     return "".join(choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
 
 
+HANDOFF_REFERENCE_LENGTH = 6
+
+
+def new_handoff_reference(choice: Callable[[str], str] = secrets.choice) -> str:
+    """A reference the patient can quote to staff, for example HO-4KQ7ZM."""
+    return f"HO-{new_confirmation_code(choice)[:HANDOFF_REFERENCE_LENGTH]}"
+
+
 def normalise_code(code: str) -> str:
     """Case, spaces and hyphens do not matter: the code is shown as "SGPM-HB10" (R-147)."""
     return "".join(ch for ch in code.upper() if ch not in " -\t")

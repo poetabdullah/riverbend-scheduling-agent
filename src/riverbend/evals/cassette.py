@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from riverbend.agent.model import Model, ModelReply, ToolCall, Usage
+from riverbend.evals.issued import Generated
 
 # Stored as "sha256:<hex>" so the secrets scan does not take a bare hex digest for a credential.
 HASH_PREFIX = "sha256:"
@@ -78,9 +79,12 @@ class Cassette:
     replies: tuple[ModelReply, ...]
     prompt_hash: str  # the system prompt it was recorded with (see fingerprint.py)
     tools_hash: str  # and the tool definitions
+    # What the live tools returned (codes, references). Cassettes made before this field existed
+    # have none: their values are read from the recorded replies instead (see issued.py).
+    generated: Generated | None = None
 
     def to_json(self) -> str:
-        data = {
+        data: dict[str, Any] = {
             "scenario": self.scenario,
             "source": self.source,
             "model": self.model,
@@ -89,6 +93,8 @@ class Cassette:
             "patient_turns": list(self.patient_turns),
             "replies": [reply_to_dict(r) for r in self.replies],
         }
+        if self.generated is not None:
+            data["generated"] = self.generated.to_dict()
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     @classmethod
@@ -102,7 +108,15 @@ class Cassette:
             replies=tuple(reply_from_dict(r) for r in data["replies"]),
             prompt_hash=str(data["prompt_hash"]).removeprefix(HASH_PREFIX),
             tools_hash=str(data["tools_hash"]).removeprefix(HASH_PREFIX),
+            generated=Generated.from_dict(data["generated"]) if "generated" in data else None,
         )
+
+    def issued_values(self) -> Generated:
+        """The codes and references a replay must hand out: what was recorded, or else what the
+        recorded replies quote."""
+        if self.generated is not None:
+            return self.generated
+        return Generated.quoted_in((reply.text for reply in self.replies), self.patient_turns)
 
 
 @dataclass
