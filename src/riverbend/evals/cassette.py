@@ -1,32 +1,130 @@
-"""Recorded model responses for offline eval replay (no secrets, no network)."""
+"""Recorded model responses for offline eval replay (no secrets, no network, R-73, R-74).
+
+A cassette is the sequence of model replies from one real run of a scenario. Replaying it feeds
+the same replies, in order, to the agent while the real API and domain code run in memory, so the
+tool sequence, the gates and the state are all genuinely exercised without calling the model.
+"""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+from riverbend.agent.model import Model, ModelReply, ToolCall, Usage
 
 
 class CassetteExhausted(AssertionError):
-    """The agent asked the model for more turns than were recorded."""
+    """The agent asked the model for more replies than were recorded."""
+
+
+def reply_to_dict(reply: ModelReply) -> dict[str, Any]:
+    return {
+        "text": reply.text,
+        "tool_calls": [{"id": c.id, "name": c.name, "input": c.input} for c in reply.tool_calls],
+        "usage": {
+            "input": reply.usage.input_tokens,
+            "output": reply.usage.output_tokens,
+            "cache_read": reply.usage.cache_read_tokens,
+            "cache_write": reply.usage.cache_write_tokens,
+        },
+    }
+
+
+def reply_from_dict(data: dict[str, Any]) -> ModelReply:
+    usage = data.get("usage", {})
+    return ModelReply(
+        text=str(data["text"]),
+        tool_calls=tuple(
+            ToolCall(c["id"], c["name"], dict(c["input"])) for c in data["tool_calls"]
+        ),
+        usage=Usage(
+            usage.get("input", 0),
+            usage.get("output", 0),
+            usage.get("cache_read", 0),
+            usage.get("cache_write", 0),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class Cassette:
+    scenario: str
+    source: str  # "recorded": a real model run
+    model: str
+    patient_turns: tuple[str, ...]
+    replies: tuple[ModelReply, ...]
+
+    def to_json(self) -> str:
+        data = {
+            "scenario": self.scenario,
+            "source": self.source,
+            "model": self.model,
+            "patient_turns": list(self.patient_turns),
+            "replies": [reply_to_dict(r) for r in self.replies],
+        }
+        return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+    @classmethod
+    def load(cls, path: Path) -> Cassette:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return cls(
+            scenario=str(data["scenario"]),
+            source=str(data["source"]),
+            model=str(data["model"]),
+            patient_turns=tuple(data["patient_turns"]),
+            replies=tuple(reply_from_dict(r) for r in data["replies"]),
+        )
 
 
 @dataclass
 class ReplayModel:
-    """Returns recorded responses in order; fails loudly when the recording runs out."""
+    """Returns recorded replies in order; fails loudly when the recording runs out."""
 
-    scenario: str
-    responses: list[dict[str, object]]
+    cassette: Cassette
     _next: int = field(default=0, init=False)
 
-    @classmethod
-    def load(cls, path: Path) -> ReplayModel:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return cls(scenario=str(data["scenario"]), responses=list(data["responses"]))
-
-    def respond(self) -> dict[str, object]:
-        if self._next >= len(self.responses):
-            raise CassetteExhausted(f"{self.scenario}: no recorded response for turn {self._next}")
-        response = self.responses[self._next]
+    def complete(
+        self,
+        *,
+        system: str,
+        tools: Sequence[dict[str, Any]],
+        messages: Sequence[dict[str, Any]],
+        allow_tools: bool,
+    ) -> ModelReply:
+        if self._next >= len(self.cassette.replies):
+            raise CassetteExhausted(
+                f"{self.cassette.scenario}: no recorded reply for model call {self._next + 1}"
+            )
+        reply = self.cassette.replies[self._next]
         self._next += 1
-        return response
+        return reply
+
+    @property
+    def unused(self) -> int:
+        """Recorded replies the run did not consume (a sign the agent behaves differently now)."""
+        return len(self.cassette.replies) - self._next
+
+
+@dataclass
+class RecordingModel:
+    """Wraps a real model and keeps every reply, so a run can be saved as a cassette."""
+
+    inner: Model
+    replies: list[ModelReply] = field(default_factory=list)
+
+    def complete(
+        self,
+        *,
+        system: str,
+        tools: Sequence[dict[str, Any]],
+        messages: Sequence[dict[str, Any]],
+        allow_tools: bool,
+    ) -> ModelReply:
+        reply = self.inner.complete(
+            system=system, tools=tools, messages=messages, allow_tools=allow_tools
+        )
+        self.replies.append(reply)
+        return reply

@@ -114,8 +114,10 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-140 | Input, output, cache-read and cache-write tokens and latency are recorded for every model call. | Decision; A-20 | decided | agent/orchestrator.py; agent/model.py | agent/test_agent_guarantees.py |
 | R-136 | The model id comes from --model, then RIVERBEND_MODEL, then claude-sonnet-5-5. | Decision; A-22 | decided | cli.py (model_name) | unit/test_model.py |
 | R-141 | No sampling parameter is sent to the model, and thinking is off with low effort. | Decision; A-20 | decided | agent/model.py | unit/test_model.py |
-| R-142 | The API key comes from the environment, and a .env file is read only by the CLI. | Decision; A-22 | decided | cli.py (load_dotenv) | unit/test_cli.py |
+| R-142 | The API key comes from the environment, and a .env file is read only by command-line entry points (the CLI, the live smoke run and the live evals). | Decision; A-22 | decided | cli.py (load_dotenv) | unit/test_cli.py |
 | R-143 | An interrupted read-back (the caller talks over it) drops the pending action, and a later yes cannot commit it. | Decision; A-20 | decided | agent/orchestrator.py (interrupt) | agent/test_agent_guarantees.py |
+| R-144 | Every eval scenario asserts the tool sequence, forbidden tools, reply patterns, product events and the final state of the API, and every reply is checked for markdown. | Decision; A-12 | decided | evals/runner.py (evaluate) | evals/test_evals.py |
+| R-145 | CI only replays recorded cassettes; recording, transcripts from fresh runs, k-run live evals and the live smoke run are manual commands that write their results to files in the repo. | Decision; A-12 | decided | Makefile; evals/__main__.py; scripts/live_smoke.py | evals/test_evals.py |
 
 ## Delivery
 
@@ -123,11 +125,11 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 |---|---|---|---|---|---|
 | R-71 | API tests cover double-booking, same-type reschedule, out-of-hours and availability correctness, with SLOT_CAPACITY 1 and 2. | Assignment §Testing; A-06 | decided | - | contract/test_api_behaviour.py; unit/test_scheduling.py |
 | R-72 | Agent tests cover tool-calling behaviour with a scripted model. | Assignment §Testing | stated | agent/model.py (ScriptedModel) | agent/test_agent_flows.py |
-| R-73 | Conversation evals cover each core flow and the refusals, each scenario run k times. | Assignment §Testing; A-12 | decided | TBD | TBD |
-| R-74 | CI runs the full offline suite on every push with a scripted model and no secrets; live evals never run in CI. | Assignment §Testing; Clarification C-05 | confirmed | TBD | TBD |
+| R-73 | Conversation evals cover each core flow and the refusals, each scenario run k times. | Assignment §Testing; A-12 | decided | evals/catalogue.py; evals/runner.py; evals/__main__.py (live) | evals/test_evals.py (replay of recorded cassettes); `make evals-live` for k runs |
+| R-74 | CI runs the full offline suite on every push with a scripted model and no secrets; live evals never run in CI. | Assignment §Testing; Clarification C-05 | confirmed | evals/cassette.py (ReplayModel) | evals/test_evals.py |
 | R-76 | test-results/ holds JUnit XML and a coverage summary. | Clarification C-17 | confirmed | TBD | TBD |
 | R-77 | README gives prerequisites, setup, one run command and one test command, and the docs the assignment lists exist. | Assignment §Docs | stated | TBD | TBD |
-| R-79 | At least seven transcripts exist (one per core flow plus one edge case), each from a real agent run. | Assignment §Docs; A-12 | decided | TBD | TBD |
+| R-79 | At least seven transcripts exist (one per core flow plus one edge case), each from a real agent run. | Assignment §Docs; A-12 | decided | evals/report.py (render_transcript); evals/__main__.py (transcripts) | evals/test_evals.py |
 | R-80 | AI thread exports are committed to ai-threads/. | Clarification C-01 | confirmed | TBD | TBD |
 | R-81 | The public repo contains no secrets, correspondence or assignment-page text. | Decision; A-14 | decided | TBD | TBD |
 

@@ -26,6 +26,7 @@ from riverbend.clock import SystemClock
 from riverbend.storage.engine import file_url
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "test-results" / "live" / "smoke.txt"
 CONVERSATION = (
     "Hi, I'd like to book a follow-up visit sometime next week in the afternoon.",
     "The first one works. It's for me: Jordan Smith, born 4 March 1985.",
@@ -35,9 +36,15 @@ PATIENT = {"name": "Jordan Smith", "date_of_birth": "1985-03-04"}
 
 
 def main() -> int:
+    lines: list[str] = []
+
+    def show(text: str) -> None:
+        show(text)
+        lines.append(text)
+
     load_dotenv(ROOT / ".env")
     if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        print("No model credentials: set ANTHROPIC_API_KEY in .env (see .env.example).")
+        show("No model credentials: set ANTHROPIC_API_KEY in .env (see .env.example).")
         return 2
     model_id = model_name(None, os.environ)
     app = create_app(
@@ -52,14 +59,14 @@ def main() -> int:
         SystemClock(),
         load_system_prompt(),
     )
-    print(f"model id: {model_id}")
+    show(f"model id: {model_id}")
     for number, line in enumerate(CONVERSATION, start=1):
         first_call = len(agent.stats)
         reply = agent.handle(line)
-        print(f"\nturn {number}\n  patient: {line}\n  agent:   {reply}")
+        show(f"\nturn {number}\n  patient: {line}\n  agent:   {reply}")
         for index, stat in enumerate(agent.stats[first_call:], start=1):
             usage = stat.usage
-            print(
+            show(
                 f"  call {index}: input={usage.input_tokens} output={usage.output_tokens} "
                 f"cache_read={usage.cache_read_tokens} cache_write={usage.cache_write_tokens} "
                 f"latency={stat.seconds:.2f}s"
@@ -74,11 +81,11 @@ def main() -> int:
     prompt_tokens = sum(
         s.usage.input_tokens + s.usage.cache_read_tokens + s.usage.cache_write_tokens for s in calls
     )
-    print(f"\nevents: {agent.events.names()}")
-    print(
+    show(f"\nevents: {agent.events.names()}")
+    show(
         f"stored appointments: {[(a['type_name'], a['description'], a['status']) for a in stored]}"
     )
-    print(
+    show(
         f"totals over {len(calls)} calls: output={sum(s.usage.output_tokens for s in calls)} "
         f"cache_read={cache_read} of {prompt_tokens} prompt tokens "
         f"({100 * cache_read / max(prompt_tokens, 1):.0f}%) "
@@ -86,7 +93,9 @@ def main() -> int:
     )
     app.state.engine.dispose()
     booked = bool(stored) and "flow_completed" in agent.events.names()
-    print("RESULT:", "success" if booked else "FAILURE (no completed booking)")
+    show(f"RESULT: {'success' if booked else 'FAILURE (no completed booking)'}")
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0 if booked else 1
 
 

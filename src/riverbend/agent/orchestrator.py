@@ -24,7 +24,7 @@ from riverbend.agent.events import (
 from riverbend.agent.model import Model, ModelError, Usage
 from riverbend.agent.safety import check_safety, safety_message
 from riverbend.agent.state import ConversationState
-from riverbend.agent.tools import ToolBox, ToolResult, tool_definitions
+from riverbend.agent.tools import ToolBox, ToolResult, ToolTrace, tool_definitions
 from riverbend.agent.voice import voice_problems
 from riverbend.clock import Clock
 from riverbend.domain.affirmation import is_explicit_affirmation
@@ -83,6 +83,11 @@ class Agent:
         )
 
     # ----- public ---------------------------------------------------------------
+
+    @property
+    def trace(self) -> list[ToolTrace]:
+        """Every tool call so far, in order."""
+        return self._box.trace
 
     def handle(self, text: str) -> str:
         """Process one patient message and return the reply to speak or print."""
