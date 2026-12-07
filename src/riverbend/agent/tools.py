@@ -394,8 +394,17 @@ class ToolBox:
         digest = hashlib.sha256(
             json.dumps({"method": method, "path": path, "body": body}, sort_keys=True).encode()
         ).hexdigest()
+        self.state.prepares += 1
         pending = Pending(
-            action, method, path, body, digest, result["summary"], self.state.turn, self.clock.now()
+            action=action,
+            method=method,
+            path=path,
+            body=body,
+            payload_hash=digest,
+            read_back=result["summary"],
+            prepared_turn=self.state.turn,
+            prepared_at=self.clock.now(),
+            idempotency_key=f"{digest[:32]}-{self.state.prepares}",
         )
         self.state.pending = pending
         if self.state.flow is None:
@@ -490,7 +499,11 @@ class ToolBox:
             )
         try:
             result = self.client.change(
-                pending.method, pending.path, pending.body, dry_run=False, key=pending.payload_hash
+                pending.method,
+                pending.path,
+                pending.body,
+                dry_run=False,
+                key=pending.idempotency_key,
             )
         except ApiProblem:
             self.state.pending = None

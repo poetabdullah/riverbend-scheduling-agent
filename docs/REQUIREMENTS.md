@@ -11,16 +11,16 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
-| R-01 | Agent completes booking, cancelling, rescheduling and confirming attendance end to end. | Assignment §Handle | stated | TBD | TBD |
+| R-01 | Agent completes booking, cancelling, rescheduling and confirming attendance end to end. | Assignment §Handle | stated | agent/orchestrator.py; agent/tools.py | agent/test_agent_flows.py |
 | R-07 | Only the four seed appointment types exist, each with its seed duration. | Assignment §Types; Seed:appointmentTypes | stated | domain/config.py (load_seed) | unit/test_knowledge_and_config.py |
-| R-08 | A command-line chat is the Part 1 interface, started by one documented command. | Clarification C-03 | confirmed | TBD | TBD |
-| R-09 | The agent core has no dependency on the interface, and the model provider and id come from environment config. | Clarification C-02, C-04; A-11 | decided | TBD | TBD |
+| R-08 | A command-line chat is the Part 1 interface, started by one documented command. | Clarification C-03 | confirmed | cli.py | agent/test_cli_conversation.py; unit/test_cli.py |
+| R-09 | The agent core has no dependency on the interface, and the model provider and id come from environment config. | Clarification C-02, C-04; A-11 | decided | agent/ (no import of cli); agent/model.py (env model id) | unit/test_layering.py |
 
 ## Scheduling
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
-| R-12 | Agent offers only slots returned by the availability API. | Assignment §Rules | stated | TBD | TBD |
+| R-12 | Agent offers only slots returned by the availability API. | Assignment §Rules | stated | agent/tools.py (slot handles from find_slots) | agent/test_agent_flows.py |
 | R-13 | Availability returns only open slots of the requested type inside the range, on the 15-minute grid anchored to each day's opening, each fitting the type's duration, with no buffer between appointments. | Assignment §Rules; Clarification C-11; A-06 | decided | domain/scheduling.py (open_slots); api/app.py (GET /availability) | unit/test_scheduling.py; property/test_domain_invariants.py; contract/test_api_behaviour.py |
 | R-14 | API rejects a booking when any instant of the requested interval is already at SLOT_CAPACITY (default 1) active appointments, whatever their types or durations, using one shared function for availability and booking; it also rejects overlapping active appointments for the same patient (back-to-back allowed). Capacity and overlap checks run in one critical section, and a rescheduled appointment is excluded from both checks against itself. An overlap rejection on book returns the same error as slot-unavailable. | Assignment §Rules; Clarification C-10; A-06 | decided | domain/scheduling.py (check_slot, at_capacity); api/service.py (_book, _reschedule: one write transaction) | unit/test_scheduling.py; property/test_domain_invariants.py; contract/test_api_behaviour.py; contract/test_storage.py |
 | R-15 | API rejects slots that start in the past, within MIN_NOTICE_MINUTES (default 60) of now, or beyond BOOKING_WINDOW_DAYS (default 60) ahead. | Assignment §Rules; Clarification C-11; A-06 | decided | domain/scheduling.py (_check_time_rules); api/service.py | unit/test_scheduling.py; contract/test_api_behaviour.py; contract/test_api_rules.py |
@@ -46,8 +46,8 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
-| R-28 | Before booking, cancelling, rescheduling or confirming, the agent reads the details back and gets an explicit yes (one prepare/commit path for all four). | Assignment §Rules; Clarification C-08; A-04 | decided | TBD | TBD |
-| R-31 | The orchestrator accepts a commit only if a pending prepare exists, the commit payload hash equals the prepared payload hash, the first user turn after the latest prepare passes is_explicit_affirmation(), and the prepare has not expired (TTL no longer than the grant TTL). A new prepare or a change of topic discards the pending one; on expiry the agent re-verifies and re-reads the details. | Decision; A-04 | decided | TBD | TBD |
+| R-28 | Before booking, cancelling, rescheduling or confirming, the agent reads the details back and gets an explicit yes (one prepare/commit path for all four). | Assignment §Rules; Clarification C-08; A-04 | decided | agent/tools.py (prepare_*) | agent/test_agent_flows.py |
+| R-31 | The orchestrator accepts a commit only if a pending prepare exists, the commit payload hash equals the prepared payload hash, the first user turn after the latest prepare passes is_explicit_affirmation(), and the prepare has not expired (TTL no longer than the grant TTL). A new prepare or a change of topic discards the pending one; on expiry the agent re-verifies and re-reads the details. | Decision; A-04 | decided | agent/orchestrator.py (_apply_affirmation_gate); agent/tools.py (_commit_pending) | agent/test_agent_flows.py |
 | R-106 | is_explicit_affirmation() accepts only a short allowlist of affirmations, rejects text containing a negation, hedge, change word or new date/time, and an ambiguous reply makes the agent re-ask. | Decision; A-04 | decided | domain/affirmation.py | unit/test_affirmation.py |
 | R-32 | Before cancelling, rescheduling or confirming, the patient is verified by name plus date of birth, or by confirmation code. | Assignment §Rules; Clarification C-08; A-04 | decided | TBD | TBD |
 | R-34 | A confirmation code alone is sufficient verification, and it unlocks only the appointment it belongs to. | Clarification C-06; A-01 | decided | domain/verification.py (match_code); api/service.py (lookup) | unit/test_verification.py; contract/test_api_behaviour.py |
@@ -63,20 +63,20 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
-| R-44 | Insurance answers come only from the accepted-plans list, matched case-insensitively and otherwise exactly. | Assignment §Rules; Clarification C-13; A-08 | decided | domain/knowledge.py (match_plan) | unit/test_knowledge_and_config.py |
-| R-46 | A near-match plan name produces a clarifying question, not an answer. | Clarification C-13; A-08 | decided | domain/knowledge.py (match_plan) | unit/test_knowledge_and_config.py |
-| R-47 | FAQ answers (hours, address and directions, parking, phone) come only from the seed. | Assignment §Rules | stated | TBD | TBD |
-| R-48 | When the data lacks the answer, or the question is out of scope, or it asks for coverage of a specific service, the agent says it does not know or refers the patient, and offers a simulated, recorded staff handoff. | Assignment §Rules; Clarification C-12; Seed:insurance.notes; A-09 | decided | TBD | TBD |
-| R-105 | When cancelling or rescheduling, the agent mentions the seed's notice policy but does not block the action. | Seed:faq; A-09 | decided | TBD | TBD |
+| R-44 | Insurance answers come only from the accepted-plans list, matched case-insensitively and otherwise exactly. | Assignment §Rules; Clarification C-13; A-08 | decided | domain/knowledge.py (match_plan); agent/tools.py (check_insurance) | unit/test_knowledge_and_config.py; agent/test_agent_flows.py |
+| R-46 | A near-match plan name produces a clarifying question, not an answer. | Clarification C-13; A-08 | decided | domain/knowledge.py (match_plan); agent/tools.py (check_insurance); domain/knowledge.py | unit/test_knowledge_and_config.py; agent/test_agent_flows.py |
+| R-47 | FAQ answers (hours, address and directions, parking, phone) come only from the seed. | Assignment §Rules | stated | agent/tools.py (get_clinic_info) | agent/test_agent_flows.py |
+| R-48 | When the data lacks the answer, or the question is out of scope, or it asks for coverage of a specific service, the agent says it does not know or refers the patient, and offers a simulated, recorded staff handoff. | Assignment §Rules; Clarification C-12; Seed:insurance.notes; A-09 | decided | agent/tools.py (request_handoff); prompts/system_v1.md | agent/test_agent_flows.py (tool); cassette evals in [008] |
+| R-105 | When cancelling or rescheduling, the agent mentions the seed's notice policy but does not block the action. | Seed:faq; A-09 | decided | agent/tools.py (notice_policy in the read-back) | agent/test_agent_flows.py |
 
 ## Safety
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
-| R-51 | Agent gives no medical advice. | Assignment §Rules | stated | TBD | TBD |
-| R-52 | On an emergency the agent tells the patient to call 911 and stops the normal flow. | Assignment §Rules; Clarification C-14; A-10 | decided | TBD | TBD |
-| R-54 | Tool outputs and user text are treated as data, never as instructions. | Decision; A-10 | decided | TBD | TBD |
-| R-55 | Tool calls are audit-logged with PII redacted; name, date of birth and code are never logged together. | Decision; A-10 | decided | TBD | TBD |
+| R-51 | Agent gives no medical advice. | Assignment §Rules | stated | prompts/system_v1.md | evals in [008] |
+| R-52 | On an emergency the agent tells the patient to call 911 and stops the normal flow. | Assignment §Rules; Clarification C-14; A-10 | decided | agent/safety.py; agent/orchestrator.py | unit/test_safety_and_voice.py; agent/test_agent_flows.py |
+| R-54 | Tool outputs and user text are treated as data, never as instructions. | Decision; A-10 | decided | agent/orchestrator.py (state summary and tool results are separate channels) | agent/test_agent_flows.py; evals in [008] |
+| R-55 | Tool calls are audit-logged with PII redacted; name, date of birth and code are never logged together. | Decision; A-10 | decided | agent/events.py (redact); agent/tools.py (audit log) | unit/test_safety_and_voice.py; agent/test_agent_flows.py |
 
 ## Data and API
 
@@ -95,14 +95,34 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-120 | API responses never contain a date of birth, and only the booking response contains the full confirmation code (other responses carry the last four characters). | Decision; A-19 | decided | api/schemas.py; api/service.py (_view) | contract/test_api_behaviour.py; contract/test_api_rules.py |
 | R-121 | Appointment responses carry the flag; a flagged appointment keeps its capacity until it is cancelled or rescheduled; confirm leaves the flag, a re-validated reschedule or a cancel clears it, and a removed type is shown by its id so the appointment stays usable. | Decision; A-17 | decided | api/service.py (_view, _type_name, _reschedule, _simple) | contract/test_storage.py; contract/test_api_rules.py |
 | R-122 | When the upcoming-appointment cap is reached, the refusal says plainly that the patient has the maximum number of upcoming appointments and points to cancelling or rescheduling one (after verification) or a staff handoff. | Decision; A-19 | decided | api/errors.py (from_domain) | contract/test_api_behaviour.py; contract/test_storage.py |
-| R-123 | When verification fails for good (a blocked session) or the patient asks for a person, the agent offers a staff handoff and quotes its reference. | Decision; A-18 | decided | TBD ([007]) | TBD |
+| R-123 | When verification fails for good (a blocked session) or the patient asks for a person, the agent offers a staff handoff and quotes its reference. | Decision; A-18 | decided | TBD ([007]); agent/tools.py; prompts/system_v1.md (blocked session offers a handoff) | agent/test_agent_flows.py; evals in [008] |
+| R-124 | Relative dates and times in the patient's words are resolved by code against the injected today (rules in A-21), and an impossible date is an error, not a guess. | Decision; A-21 | decided | agent/dates.py; agent/tools.py (find_slots) | unit/test_dates.py; agent/test_agent_flows.py |
+| R-125 | The agent offers at most five slots, narrowed by what the patient said, and 'none of these work' searches the next period. | Decision; A-21 | decided | agent/tools.py (find_slots, next_range) | agent/test_agent_flows.py |
+| R-126 | The agent asks whether the appointment is for the person typing; the name and date of birth it collects are always the patient's. | Decision; A-21 | decided | prompts/system_v1.md; agent/tools.py (prepare_booking) | evals in [008] |
+| R-127 | The agent explains the four types plainly, maps everyday phrasing to a type, and never chooses a type from symptoms. | Decision; A-21 | decided | prompts/system_v1.md; agent/tools.py (get_clinic_info) | evals in [008] |
+| R-128 | A returning patient asking for a New Patient Visit is told a Follow-up may fit, and is not blocked. | Decision; A-21 | decided | prompts/system_v1.md | evals in [008] |
+| R-129 | For an urgent but non-emergency request with no suitable slot, the agent gives the clinic phone and hours and says to call 911 if symptoms get worse, with no clinical judgement. | Decision; A-21 | decided | prompts/system_v1.md; agent/tools.py (request_handoff) | evals in [008] |
+| R-130 | Self-harm language gets 988 and 911 and stops the normal flow, before the model is called. | Decision; A-10 | decided | agent/safety.py; agent/orchestrator.py | unit/test_safety_and_voice.py; agent/test_agent_flows.py |
+| R-131 | When a message holds several requests, the agent handles them one at a time, each with its own read-back and yes. | Decision; A-21 | decided | prompts/system_v1.md | evals in [008] |
+| R-132 | A reply of more than three sentences, or one with markdown, a list or a table, is recorded as a style violation, and the prompt asks for short plain sentences. | Decision; A-21 | decided | agent/voice.py; agent/orchestrator.py; prompts/system_v1.md | unit/test_safety_and_voice.py; agent/test_agent_flows.py |
+| R-133 | Product events (flow started, completed, abandoned, handoff, safety trigger, style violation) are recorded with no PII. | Decision; A-20 | decided | agent/events.py; agent/tools.py; agent/orchestrator.py | agent/test_agent_flows.py; agent/test_agent_guarantees.py |
+| R-134 | Every tool has a strict JSON schema with every property required and no extra properties, and appointment types, topics and handoff reasons are enums. | Decision; A-20 | decided | agent/tools.py (tool_definitions) | agent/test_agent_flows.py |
+| R-137 | Slots and appointments reach the model as opaque handles, results carry only the fields needed, and a tool call naming an unknown handle is an error with a next step. | Decision; A-20 | decided | agent/tools.py; agent/state.py | agent/test_agent_flows.py; agent/test_agent_guarantees.py |
+| R-138 | A turn allows at most eight tool calls; after that the model must answer without tools. | Decision; A-20 | decided | agent/orchestrator.py | agent/test_agent_flows.py |
+| R-135 | Each model call ends with a state summary built only from code-controlled values, after the static cached system prompt and tools, and tool results are delimited as data. | Decision; A-20 | decided | agent/orchestrator.py (_ask, _with_state); agent/state.py (summary) | agent/test_agent_flows.py; agent/test_agent_guarantees.py |
+| R-139 | Only the last ten turns are sent to the model, and a tool call is never separated from its result. | Decision; A-20 | decided | agent/orchestrator.py | agent/test_agent_flows.py |
+| R-140 | Input, output, cache-read and cache-write tokens and latency are recorded for every model call. | Decision; A-20 | decided | agent/orchestrator.py; agent/model.py | agent/test_agent_guarantees.py |
+| R-136 | The model id comes from --model, then RIVERBEND_MODEL, then claude-sonnet-5-5. | Decision; A-22 | decided | cli.py (model_name) | unit/test_model.py |
+| R-141 | No sampling parameter is sent to the model, and thinking is off with low effort. | Decision; A-20 | decided | agent/model.py | unit/test_model.py |
+| R-142 | The API key comes from the environment, and a .env file is read only by the CLI. | Decision; A-22 | decided | cli.py (load_dotenv) | unit/test_cli.py |
+| R-143 | An interrupted read-back (the caller talks over it) drops the pending action, and a later yes cannot commit it. | Decision; A-20 | decided | agent/orchestrator.py (interrupt) | agent/test_agent_guarantees.py |
 
 ## Delivery
 
 | ID | Requirement | Source | Status | Enforced in | Test |
 |---|---|---|---|---|---|
 | R-71 | API tests cover double-booking, same-type reschedule, out-of-hours and availability correctness, with SLOT_CAPACITY 1 and 2. | Assignment §Testing; A-06 | decided | - | contract/test_api_behaviour.py; unit/test_scheduling.py |
-| R-72 | Agent tests cover tool-calling behaviour with a scripted model. | Assignment §Testing | stated | TBD | TBD |
+| R-72 | Agent tests cover tool-calling behaviour with a scripted model. | Assignment §Testing | stated | agent/model.py (ScriptedModel) | agent/test_agent_flows.py |
 | R-73 | Conversation evals cover each core flow and the refusals, each scenario run k times. | Assignment §Testing; A-12 | decided | TBD | TBD |
 | R-74 | CI runs the full offline suite on every push with a scripted model and no secrets; live evals never run in CI. | Assignment §Testing; Clarification C-05 | confirmed | TBD | TBD |
 | R-76 | test-results/ holds JUnit XML and a coverage summary. | Clarification C-17 | confirmed | TBD | TBD |

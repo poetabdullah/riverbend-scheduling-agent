@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from uuid import uuid4
 
 import anthropic
@@ -43,10 +43,13 @@ def _http_client(api_url: str | None) -> httpx.Client:
     return TestClient(create_app())
 
 
+def model_name(argument: str | None, environ: Mapping[str, str]) -> str:
+    """--model beats RIVERBEND_MODEL, which beats the default (R-136)."""
+    return argument or environ.get("RIVERBEND_MODEL") or DEFAULT_MODEL
+
+
 def _anthropic_model(name: str | None) -> Model:
-    return AnthropicModel(
-        anthropic.Anthropic(), name or os.environ.get("RIVERBEND_MODEL") or DEFAULT_MODEL
-    )
+    return AnthropicModel(anthropic.Anthropic(), model_name(name, os.environ))
 
 
 def main(

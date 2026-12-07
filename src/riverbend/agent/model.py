@@ -143,6 +143,11 @@ class ScriptedModel:
         messages: Sequence[dict[str, Any]],
         allow_tools: bool,
     ) -> ModelReply:
+        bad = [m["role"] for m in messages if m["role"] not in ("user", "assistant")]
+        if bad:
+            raise AssertionError(
+                f"the Messages API accepts only user and assistant roles, got {bad}"
+            )
         self.requests.append(
             {
                 "system": system,

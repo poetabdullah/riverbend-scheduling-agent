@@ -18,7 +18,8 @@ class SafetyKind(StrEnum):
 _EMERGENCY = re.compile(
     r"chest (?:pain|pressure|tightness)|heart attack|(?:can'?t|cannot|can not|unable to) breathe"
     r"|trouble breathing|difficulty breathing|shortness of breath|struggling to breathe"
-    r"|\bstroke\b|face (?:is )?droop|slurred speech|unconscious|unresponsive|passed out|fainted"
+    r"|(?:having|possible|suspected|signs? of|might be) (?:a )?stroke"
+    r"|face (?:is )?droop|slurred speech|unconscious|unresponsive|passed out|fainted"
     r"|seizure|overdos|poison|choking|severe(?:ly)? bleeding|bleeding (?:heavily|badly)"
     r"|won'?t stop bleeding|anaphyla|severe allergic|allergic reaction.*(?:swell|throat)"
     r"|call(?:ing)? 911|need an ambulance|gunshot|stabbed|\bcoughing (?:up )?blood"

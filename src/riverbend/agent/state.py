@@ -49,6 +49,7 @@ class Pending:
     read_back: str
     prepared_turn: int
     prepared_at: datetime
+    idempotency_key: str  # unique per prepare, so re-booking the same slot later is a new commit
 
     @property
     def pending_id(self) -> str:
@@ -61,6 +62,7 @@ class ConversationState:
     today: date
     zone_label: str = ""  # the zone abbreviation, for example "MST"
     turn: int = 0
+    prepares: int = 0
     slots: dict[str, SlotRef] = field(default_factory=dict)
     appointments: dict[str, AppointmentRef] = field(default_factory=dict)
     identity: dict[str, str] | None = None  # name and date of birth, as the patient gave them
@@ -97,9 +99,10 @@ class ConversationState:
             offered = "; ".join(f"{s.handle} {s.description}" for s in self.slots.values())
             lines.append(f"Slots offered: {offered}.")
         if self.pending is not None:
+            # Only code-controlled values go in the summary, never text a patient typed.
             lines.append(
-                f"Pending {self.pending.action} awaiting the patient's yes "
-                f"(pending_id {self.pending.pending_id}): {self.pending.read_back}"
+                f"Pending {self.pending.action} (pending_id {self.pending.pending_id}) "
+                "awaiting the patient's yes to the read-back you gave."
             )
         else:
             lines.append("Nothing pending.")

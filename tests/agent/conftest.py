@@ -51,8 +51,24 @@ class Rig:
                 if message["role"] == "user" and isinstance(message["content"], list):
                     for block in reversed(message["content"]):
                         if block.get("type") == "tool_result":
-                            return dict(json.loads(block["content"]))
+                            return parse_tool_output(block["content"])
         raise AssertionError("no tool result found")
+
+
+def parse_tool_output(content: str) -> dict[str, Any]:
+    """A tool_result's JSON, from inside its <tool_output> delimiters."""
+    assert content.startswith("<tool_output>")
+    assert content.endswith("</tool_output>")
+    return dict(json.loads(content.removeprefix("<tool_output>").removesuffix("</tool_output>")))
+
+
+def state_text(request: dict[str, Any]) -> str:
+    """The <state> block the agent appended to the last message of a model request."""
+    last = request["messages"][-1]
+    assert last["role"] == "user"
+    text = str(last["content"][-1]["text"])
+    assert text.startswith("<state>")
+    return text
 
 
 def tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -60,7 +76,7 @@ def tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for message in messages:
         if message["role"] == "user" and isinstance(message["content"], list):
             out += [
-                json.loads(b["content"])
+                parse_tool_output(b["content"])
                 for b in message["content"]
                 if b.get("type") == "tool_result"
             ]
@@ -75,13 +91,14 @@ def make_rig() -> Iterator[Callable[..., Rig]]:
         script: list[ModelReply | Callable[[list[dict[str, Any]]], ModelReply]],
         settings: Settings | None = None,
         session: str = "agent-session-0001",
+        seed: Path = SEED,
     ) -> Rig:
         clock = MutableClock(MONDAY_7AM)
         app = create_app(
             db_url=MEMORY_URL,
             clock=clock,
             settings=settings or Settings(),
-            seed_path=SEED,
+            seed_path=seed,
             sleep=lambda _s: None,
         )
         built.append(app)

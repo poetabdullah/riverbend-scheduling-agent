@@ -35,6 +35,18 @@ HISTORY_TURNS = 10
 APOLOGY = "Sorry, I'm having trouble right now. I can pass you to clinic staff if you'd like."
 
 
+def _with_state(last: dict[str, Any], summary: str) -> dict[str, Any]:
+    """Append the state summary to the last user-role message as its own delimited block.
+
+    The Messages API takes only user and assistant roles, so the summary rides after everything
+    cached. It is built fresh for each call and never stored in the history.
+    """
+    block = {"type": "text", "text": f"<state>\n{summary}\n</state>"}
+    content = last["content"]
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+    return {"role": last["role"], "content": [*blocks, block]}
+
+
 @dataclass(frozen=True)
 class ModelCallStats:
     """One model call, for the token and latency numbers behind the caching decision (A-20)."""
@@ -91,6 +103,13 @@ class Agent:
             self.events.record(VOICE_STYLE, state.session_id, problems=problems)
         return reply
 
+    def interrupt(self) -> None:
+        """The patient talked over a read-back (voice barge-in): it cannot count as heard, so the
+        pending action is dropped and must be prepared and read back again (R-143)."""
+        if self.state.pending is not None:
+            self.state.pending = None
+            self.state.notes.append("The read-back was interrupted, so nothing is pending.")
+
     def close(self) -> None:
         """End of conversation: a flow that never finished counts as abandoned."""
         if self.state.flow is not None:
@@ -140,7 +159,7 @@ class Agent:
                     {
                         "type": "tool_result",
                         "tool_use_id": requested.id,
-                        "content": result.text(),
+                        "content": f"<tool_output>{result.text()}</tool_output>",
                         "is_error": result.is_error,
                     }
                 )
@@ -164,7 +183,7 @@ class Agent:
     def _ask(self, turn: Sequence[dict[str, Any]], allow_tools: bool) -> Any:
         """One model call: static system and tools first, history, then the state summary last."""
         messages = [m for past in self._history[-HISTORY_TURNS:] for m in past] + list(turn)
-        messages.append({"role": "system", "content": self.state.summary()})
+        messages[-1] = _with_state(messages[-1], self.state.summary())
         started = time.perf_counter()
         reply = self.model.complete(
             system=self.system_prompt, tools=self._tools, messages=messages, allow_tools=allow_tools

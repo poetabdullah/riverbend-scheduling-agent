@@ -10,7 +10,7 @@ import pytest
 
 from riverbend.agent.model import ModelReply, call, say
 from riverbend.agent.tools import tool_definitions
-from tests.agent.conftest import Rig, pending_id, tool_results
+from tests.agent.conftest import Rig, pending_id, state_text, tool_results
 
 MakeRig = Callable[..., Rig]
 Step = ModelReply | Callable[[list[dict[str, Any]]], ModelReply]
@@ -417,7 +417,7 @@ def test_a_blocked_session_is_surfaced_to_the_model_and_the_summary(make_rig: Ma
     rig = make_rig([bad, bad, bad, bad, say("I can't verify you; shall I connect you to staff?")])
     rig.agent.handle("my code is NOPE2345")
     assert rig.agent.state.blocked is True
-    assert "blocked" in rig.model.requests[-1]["messages"][-1]["content"]
+    assert "blocked" in state_text(rig.model.requests[-1])
 
 
 # ----- structure: safety, injection, caching, history, voice ------------------------
@@ -461,9 +461,7 @@ def test_tool_output_and_user_text_stay_data_never_the_system_prompt(make_rig: M
     assert first["system"] == second["system"]
     assert injected not in first["system"]
     assert injected in json.dumps(first["messages"][0])  # as a user message only
-    last = second["messages"][-1]
-    assert last["role"] == "system"
-    assert injected not in last["content"]  # the state summary never echoes user text
+    assert injected not in state_text(second)  # the state summary never echoes user text
 
 
 def test_the_cached_prefix_is_identical_on_every_call(make_rig: MakeRig) -> None:
@@ -477,7 +475,7 @@ def test_the_cached_prefix_is_identical_on_every_call(make_rig: MakeRig) -> None
     rig.agent.handle("thanks")
     prefixes = {(r["system"], json.dumps(r["tools"], sort_keys=True)) for r in rig.model.requests}
     assert len(prefixes) == 1
-    assert all(r["messages"][-1]["role"] == "system" for r in rig.model.requests)  # state last
+    assert all(state_text(r) for r in rig.model.requests)  # the state summary is always last
 
 
 def test_the_state_summary_reports_today_and_the_pending_action(make_rig: MakeRig) -> None:
@@ -485,7 +483,7 @@ def test_the_state_summary_reports_today_and_the_pending_action(make_rig: MakeRi
     rig = make_rig(script)
     rig.agent.handle("a follow-up next Tuesday afternoon")
     rig.agent.handle("first one, Alex Doe, 1990-01-02")
-    first = rig.model.requests[0]["messages"][-1]["content"]
+    first = state_text(rig.model.requests[0])
     assert "Today is Monday 7 December 2026 (MST)" in first
     assert "Nothing pending." in first
     final = rig.agent.state.summary()
@@ -515,6 +513,7 @@ def test_history_is_bounded_and_tool_calls_stay_paired(make_rig: MakeRig) -> Non
         for m in messages
         if m["role"] == "user" and isinstance(m["content"], list)
         for b in m["content"]
+        if b.get("type") == "tool_result"
     }
     assert used == answered
 
