@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -51,7 +52,7 @@ def test_booking_flow_calls_tools_in_order_and_returns_a_code(make_rig: MakeRig)
     assert rig.agent.state.pending is None
     done = rig.last_tool_result()
     assert done["done"] is True
-    assert len(done["confirmation_code"]) == 8
+    assert re.fullmatch(r"[0-9A-Z]{4}-[0-9A-Z]{4}", done["confirmation_code"])
     assert rig.agent.events.names() == ["flow_started", "flow_completed"]
     lookup = rig.http.post(
         "/appointment-lookup",

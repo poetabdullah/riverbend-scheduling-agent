@@ -1,0 +1,90 @@
+{
+  "scenario": "cancel_appointment",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
+  "patient_turns": [
+    "I need to cancel my appointment. I'm Alex Doe, born 2 January 1990.",
+    "Yes, please cancel it."
+  ],
+  "replies": [
+    {
+      "text": "I'll verify you first.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "verify_patient",
+          "input": {
+            "method": "identity",
+            "code": null,
+            "name": "Alex Doe",
+            "date_of_birth": "1990-01-02"
+          }
+        }
+      ],
+      "usage": {
+        "input": 147,
+        "output": 137,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Thank you, Alex, you're verified.",
+      "tool_calls": [
+        {
+          "id": "toolu_2",
+          "name": "prepare_cancel",
+          "input": {
+            "appointment": "a1"
+          }
+        }
+      ],
+      "usage": {
+        "input": 409,
+        "output": 69,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I'll cancel your Follow-up Visit on Tuesday 15 December at 8:00 AM MST, and we ask for 24 hours' notice for changes like this. Shall I go ahead?",
+      "tool_calls": [],
+      "usage": {
+        "input": 642,
+        "output": 66,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "",
+      "tool_calls": [
+        {
+          "id": "toolu_3",
+          "name": "commit_pending",
+          "input": {
+            "pending_id": "96e759e13ac2"
+          }
+        }
+      ],
+      "usage": {
+        "input": 718,
+        "output": 59,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Your Follow-up Visit on Tuesday 15 December at 8:00 AM MST is now cancelled. Is there anything else I can help you with, such as booking a new appointment?",
+      "tool_calls": [],
+      "usage": {
+        "input": 813,
+        "output": 61,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

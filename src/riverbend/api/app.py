@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import weakref
 from collections.abc import Callable
 from datetime import date, time
@@ -78,7 +79,12 @@ def build_service(
     return service
 
 
-def create_app(  # noqa: C901 - one function registering the documented routes
+# FastAPI and Pydantic build their schemas lazily and not thread-safely, so apps are built one at a
+# time even when several threads (such as parallel eval runs) ask for one.
+_BUILD_LOCK = threading.Lock()
+
+
+def _build_app(  # noqa: C901 - one function registering the documented routes
     *,
     db_url: str | None = None,
     clock: Clock | None = None,
@@ -147,6 +153,7 @@ def create_app(  # noqa: C901 - one function registering the documented routes
         weekdays: Annotated[list[Weekday] | None, Query()] = None,
         after: Annotated[str | None, Query(pattern=r"^\d{2}:\d{2}$")] = None,
         before: Annotated[str | None, Query(pattern=r"^\d{2}:\d{2}$")] = None,
+        spread: Annotated[bool, Query(description="Spread over days and times")] = False,
     ) -> AvailabilityOut:
         wanted = SlotFilter(
             part_of_day=part_of_day,
@@ -154,6 +161,7 @@ def create_app(  # noqa: C901 - one function registering the documented routes
             after=_clock_time(after),
             before=_clock_time(before),
             limit=limit,
+            spread=spread,
         )
         return service.availability(type, from_date, to_date, wanted)
 
@@ -215,3 +223,18 @@ def _clock_time(value: str | None) -> time | None:
         return time.fromisoformat(value)
     except ValueError:
         raise invalid_request(f"{value!r} is not a valid HH:MM time") from None
+
+
+def create_app(
+    *,
+    db_url: str | None = None,
+    clock: Clock | None = None,
+    settings: Settings | None = None,
+    seed_path: Path | None = None,
+    sleep: Callable[[float], None] = real_sleep,
+) -> FastAPI:
+    """Build the API. Defaults come from the environment; tests pass an in-memory database."""
+    with _BUILD_LOCK:
+        return _build_app(
+            db_url=db_url, clock=clock, settings=settings, seed_path=seed_path, sleep=sleep
+        )

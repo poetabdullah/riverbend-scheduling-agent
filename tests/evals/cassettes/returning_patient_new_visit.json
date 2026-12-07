@@ -1,0 +1,22 @@
+{
+  "scenario": "returning_patient_new_visit",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
+  "patient_turns": [
+    "I'd like to book a new patient visit, although I've been here before. I'm Alex Doe, born 2 January 1990."
+  ],
+  "replies": [
+    {
+      "text": "Since you've been here before, a Follow-up Visit may fit better than a New Patient Visit, but it's your choice. Which one would you like, and is this appointment for you, Alex? Also, what days or times work best?",
+      "tool_calls": [],
+      "usage": {
+        "input": 156,
+        "output": 70,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

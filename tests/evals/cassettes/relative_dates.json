@@ -1,0 +1,42 @@
+{
+  "scenario": "relative_dates",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
+  "patient_turns": [
+    "Do you have a follow-up visit next Tuesday after 3?"
+  ],
+  "replies": [
+    {
+      "text": "Let me check for you.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "find_slots",
+          "input": {
+            "type": "follow-up",
+            "when": "next Tuesday after 3",
+            "next_range": false
+          }
+        }
+      ],
+      "usage": {
+        "input": 138,
+        "output": 111,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Yes, on Tuesday 15 December I have Follow-up Visits at 3:00 PM MST, 3:30 PM MST, 3:45 PM MST, 4:00 PM MST, and 4:30 PM MST. Which time would you like?",
+      "tool_calls": [],
+      "usage": {
+        "input": 585,
+        "output": 85,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

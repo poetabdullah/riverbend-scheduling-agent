@@ -1,0 +1,73 @@
+{
+  "scenario": "none_of_these_work",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
+  "patient_turns": [
+    "Do you have any follow-up openings next Tuesday?",
+    "None of those work for me. What else do you have after that?"
+  ],
+  "replies": [
+    {
+      "text": "Let me check that for you.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "find_slots",
+          "input": {
+            "type": "follow-up",
+            "when": "next Tuesday",
+            "next_range": false
+          }
+        }
+      ],
+      "usage": {
+        "input": 135,
+        "output": 109,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Yes, for Tuesday 15 December I have Follow-up openings at 8:00 AM, 10:00 AM, 12:15 PM, 2:30 PM and 4:30 PM MST. Which of those would you like?",
+      "tool_calls": [],
+      "usage": {
+        "input": 580,
+        "output": 76,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I'll look at the next set of openings.",
+      "tool_calls": [
+        {
+          "id": "toolu_2",
+          "name": "find_slots",
+          "input": {
+            "type": "follow-up",
+            "when": "after Tuesday 15 December",
+            "next_range": true
+          }
+        }
+      ],
+      "usage": {
+        "input": 671,
+        "output": 117,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "I have Wednesday 16 December at 8:00 AM MST, Thursday 17 December at 1:15 PM MST, Friday 18 December at 4:30 PM MST, Monday 21 December at 8:00 AM MST, and Tuesday 22 December at 12:15 PM MST. Do any of those suit you?",
+      "tool_calls": [],
+      "usage": {
+        "input": 1002,
+        "output": 109,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

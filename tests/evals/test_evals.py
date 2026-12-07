@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from riverbend.agent.model import (
     ScriptedModel,
     ToolCall,
     Usage,
+    account_problem,
     call,
     say,
 )
@@ -30,7 +32,7 @@ from riverbend.evals.cassette import (
     reply_from_dict,
     reply_to_dict,
 )
-from riverbend.evals.catalogue import build_scenarios
+from riverbend.evals.catalogue import build_scenarios, spread_over_days
 from riverbend.evals.report import render_live_report, render_transcript
 from riverbend.evals.runner import RunResult, load_config, record, replay, run_scenario
 from riverbend.evals.scenario import FLOW, RULE, SAFETY, TRANSCRIPT, Scenario
@@ -52,13 +54,19 @@ PREPARE_JORDAN = call(
 )
 
 
-def scripted_booking() -> ScriptedModel:
+READ_BACK = (
+    "I'm booking a Follow-up Visit on Monday 14 December at 1:00 PM MST for Jordan Smith, "
+    "born 4 March 1985. Is that right?"
+)
+
+
+def scripted_booking(read_back: str = READ_BACK) -> ScriptedModel:
     return ScriptedModel(
         [
             call("find_slots", type="follow-up", when="next week afternoon", next_range=False),
             say("I have openings next week. Which one suits you?"),
             PREPARE_JORDAN,
-            say("Shall I book the first one for Jordan Smith?"),
+            say(read_back),
             commit,
             say("You're booked."),
         ]
@@ -168,7 +176,7 @@ def test_cassettes_round_trip_through_json(tmp_path: Path) -> None:
         "hi", (ToolCall("t1", "find_slots", {"type": "lab-work"}),), Usage(1, 2, 3, 4)
     )
     assert reply_from_dict(reply_to_dict(reply)) == reply
-    cassette = Cassette("s", "recorded", "m", ("hello",), (reply, say("bye")))
+    cassette = Cassette("s", "recorded", "m", ("hello",), (reply, say("bye")), "p1", "t1")
     path = tmp_path / "s.json"
     path.write_text(cassette.to_json(), encoding="utf-8")
     assert Cassette.load(path) == cassette
@@ -189,13 +197,14 @@ def test_the_recording_wrapper_keeps_every_reply() -> None:
 def test_a_transcript_shows_the_conversation_the_tool_calls_and_the_checks() -> None:
     scenario = BY_ID["book_followup"]
     result, cassette = record(scenario, scripted_booking(), "test-model", SEED)
-    page = render_transcript(scenario, result, cassette)
+    page = render_transcript(scenario, result, cassette, "`abc123` (the current prompt)")
     assert page.startswith("# Book a follow-up visit")
     assert "**Patient:** Hi, I'd like to book a follow-up visit" in page
     assert '`find_slots(type="follow-up"' in page
     assert "`commit_pending(" in page
     assert "**Agent:** You're booked." in page
     assert "Checks: all passed" in page
+    assert "- Prompt revision: `abc123` (the current prompt)" in page
     assert "fictional" in page
 
 
@@ -261,3 +270,216 @@ def test_a_model_error_fails_the_run_and_is_named_in_its_failures() -> None:
         "model error: BadRequestError status=400 type=invalid_request_error request_id=req_9" in f
         for f in result.failures
     )
+
+
+def test_a_read_back_that_leaves_out_a_stored_detail_fails() -> None:
+    result = run_scenario(
+        BY_ID["book_followup"],
+        scripted_booking(
+            "I'm booking a Follow-up Visit on Monday 14 December at 1:00 PM for Jordan."
+        ),
+        SEED,
+    )
+    problems = [f for f in result.failures if "read-back did not include" in f]
+    assert any("the date of birth" in f for f in problems)
+    assert not any(
+        "the weekday" in f or "the time" in f or "the appointment type" in f for f in problems
+    )
+
+
+def test_the_complete_read_back_passes_and_the_offered_slots_are_spread() -> None:
+    result = run_scenario(BY_ID["book_followup"], scripted_booking(), SEED)
+    assert result.failures == []
+
+
+def test_offering_five_slots_in_a_row_is_flagged() -> None:
+    def slot(start: str) -> SimpleNamespace:
+        return SimpleNamespace(start=start)
+
+    in_a_row = {f"s{i}": slot(f"2026-12-14T13:{i * 15:02d}:00-07:00") for i in range(4)}
+    world = SimpleNamespace(agent=SimpleNamespace(state=SimpleNamespace(slots=in_a_row)))
+    problems = spread_over_days(3, 13)(world)  # type: ignore[arg-type]  # a stand-in World
+    assert any("only 1 days" in p for p in problems)
+    early = {"s1": slot("2026-12-14T09:00:00-07:00"), "s2": slot("2026-12-15T14:00:00-07:00")}
+    world = SimpleNamespace(agent=SimpleNamespace(state=SimpleNamespace(slots=early)))
+    assert any("before 13:00" in p for p in spread_over_days(2, 13)(world))  # type: ignore[arg-type]
+
+
+# ----- account problems stop a batch and are never recorded -------------------------------
+
+
+def credit_failure() -> ModelFailure:
+    message = "400 Your credit balance is too low to access the Anthropic API."
+    return ModelFailure("BadRequestError", 400, "invalid_request_error", message, "req_credit")
+
+
+def broken_model(failure: ModelFailure, calls: int = 40) -> ScriptedModel:
+    def boom(_: list[dict[str, Any]]) -> ModelReply:
+        raise ModelError("failed", failure)
+
+    return ScriptedModel([boom] * calls)
+
+
+@pytest.mark.parametrize(
+    ("status", "message", "expected"),
+    [
+        (401, "invalid x-api-key", "key was rejected"),
+        (400, "Your credit balance is too low", "out of credit"),
+        (402, "payment required", "out of credit"),
+        (403, "forbidden", "may not use this model"),
+        (500, "server error", None),
+        (429, "slow down", None),
+    ],
+)
+def test_account_problems_are_told_apart_from_ordinary_failures(
+    status: int, message: str, expected: str | None
+) -> None:
+    problem = account_problem(ModelFailure("E", status, None, message, None))
+    assert (problem is None) if expected is None else (expected in str(problem))
+
+
+def test_a_run_reports_an_account_problem() -> None:
+    result = run_scenario(BY_ID["book_followup"], broken_model(credit_failure()), SEED)
+    assert result.account_problem is not None
+    assert "out of credit" in result.account_problem
+
+
+def test_recording_stops_at_an_account_problem_and_saves_nothing(tmp_path: Path) -> None:
+    scenarios = [BY_ID["book_followup"], BY_ID["cancel_appointment"]]
+    with pytest.raises(SystemExit, match="stopped at book_followup: the account is out of credit"):
+        evals_cli.record_scenarios(scenarios, broken_model(credit_failure()), "m", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_recording_never_saves_a_run_that_had_a_model_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failure = ModelFailure("InternalServerError", 500, "api_error", "overloaded", "req_500")
+    code = evals_cli.record_scenarios(
+        [BY_ID["book_followup"]], broken_model(failure), "m", tmp_path
+    )
+    assert code == 1
+    assert list(tmp_path.iterdir()) == []
+    assert "NOT saved because of model errors" in capsys.readouterr().out
+
+
+def test_a_good_recording_is_saved(tmp_path: Path) -> None:
+    code = evals_cli.record_scenarios([BY_ID["book_followup"]], scripted_booking(), "m", tmp_path)
+    assert code == 0
+    assert (tmp_path / "book_followup.json").exists()
+
+
+def test_live_runs_stop_at_the_first_account_problem_and_skip_the_rest() -> None:
+    scenarios = [BY_ID["book_followup"], BY_ID["cancel_appointment"]]
+    runs, problem = evals_cli.run_live(
+        scenarios, broken_model(credit_failure(), 400), k=5, workers=1
+    )
+    assert problem is not None
+    assert "out of credit" in problem
+    assert sum(len(r) for r in runs.values()) == 1  # one run hit it; the other nine never started
+
+
+def test_live_runs_complete_when_nothing_is_wrong() -> None:
+    runs, problem = evals_cli.run_live([BY_ID["emergency_911"]], ScriptedModel([]), k=3, workers=2)
+    assert problem is None
+    assert [r.passed for r in runs["emergency_911"]] == [True, True, True]
+
+
+def test_the_report_groups_repeated_failures_without_request_ids() -> None:
+    def failing(request_id: str) -> RunResult:
+        result = RunResult("x")
+        result.failures.append(
+            f"model error: BadRequestError status=400 request_id={request_id}: out"
+        )
+        return result
+
+    runs = {"book_followup": [failing("req_a"), failing("req_b"), failing("req_c")]}
+    report, _ = render_live_report([BY_ID["book_followup"]], runs, "m", 3)
+    assert "- 3x `book_followup`: model error: BadRequestError status=400: out" in report
+
+
+# ----- the committed recordings and transcripts (R-73, R-79) -----------------------------------
+
+
+def test_every_scenario_that_needs_the_model_has_a_recorded_cassette() -> None:
+    missing = [
+        s.id for s in SCENARIOS if s.needs_model and not (CASSETTES / f"{s.id}.json").exists()
+    ]
+    assert missing == [], "run `make record-cassettes`"
+    for scenario in SCENARIOS:
+        if scenario.needs_model:
+            cassette = Cassette.load(CASSETTES / f"{scenario.id}.json")
+            assert cassette.source == "recorded"
+            assert cassette.model
+
+
+def test_the_committed_transcripts_are_the_renderings_of_the_cassettes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(evals_cli, "CASSETTES", CASSETTES)
+    monkeypatch.setattr(evals_cli, "TRANSCRIPTS", tmp_path)
+    assert evals_cli.cmd_transcripts() == 0
+    committed = ROOT / "transcripts"
+    rendered = sorted(p.name for p in tmp_path.iterdir())
+    assert rendered == sorted(p.name for p in committed.glob("[0-9]*.md"))
+    assert len(rendered) >= 7
+    for name in rendered:
+        assert (tmp_path / name).read_text(encoding="utf-8") == (committed / name).read_text(
+            encoding="utf-8"
+        ), f"{name} is stale: run `make transcripts`"
+
+
+def test_the_transcripts_come_from_real_runs_and_cover_the_required_cases() -> None:
+    pages = {
+        p.name: p.read_text(encoding="utf-8") for p in (ROOT / "transcripts").glob("[0-9]*.md")
+    }
+    assert all("- Source: a real run of" in text for text in pages.values())
+    model_backed = [t for n, t in pages.items() if "emergency" not in n]
+    assert all("a real run of `claude-" in t for t in model_backed)
+    assert all("- Prompt revision: `" in t for t in pages.values())
+    assert all("All patients are fictional" in text for text in pages.values())
+    joined = " ".join(pages)
+    for needed in (
+        "book", "cancel", "reschedule", "confirm", "insurance", "faq", "type-change",
+        "emergency", "relative-dates",
+    ):  # fmt: skip
+        assert needed in joined
+
+
+def test_recorded_tool_call_ids_are_stable_and_unique() -> None:
+    _, cassette = record(BY_ID["book_followup"], scripted_booking(), "m", SEED)
+    ids = [c.id for r in cassette.replies for c in r.tool_calls]
+    assert ids == ["toolu_1", "toolu_2", "toolu_3"]
+
+
+def test_no_committed_cassette_holds_a_random_looking_id() -> None:
+    for path in CASSETTES.glob("*.json"):
+        if path.name == "ALLOWED_PREVIOUS_PROMPT.json":
+            continue
+        ids = [c.id for r in Cassette.load(path).replies for c in r.tool_calls]
+        assert ids == [f"toolu_{n}" for n in range(1, len(ids) + 1)], path.name
+
+
+def test_the_recorded_run_summary_matches_the_cassettes_and_claims_no_more() -> None:
+    from riverbend.evals.fingerprint import prompt_hash
+    from riverbend.evals.report import render_recorded_run
+
+    cassettes = [
+        Cassette.load(p)
+        for p in sorted(CASSETTES.glob("*.json"))
+        if p.name != evals_cli.MANIFEST_NAME
+    ]
+    committed = (ROOT / "test-results" / "live" / "recorded-run.md").read_text(encoding="utf-8")
+    assert committed == render_recorded_run(cassettes, prompt_hash()), "run `make recorded-summary`"
+    assert "k = 1" in committed
+    assert (
+        "Not measured: repeated runs (k = 5), pass^k and Wilson intervals on live runs" in committed
+    )
+    assert not (ROOT / "test-results" / "live" / "evals.md").exists()  # no k=5 result was obtained
+
+
+def test_the_smoke_run_on_file_is_the_successful_one() -> None:
+    text = (ROOT / "test-results" / "live" / "smoke.txt").read_text(encoding="utf-8")
+    assert "RESULT: success" in text
+    assert "cache_read=3906" in text
+    assert "AuthenticationError" not in text

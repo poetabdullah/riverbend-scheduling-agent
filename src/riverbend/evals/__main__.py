@@ -2,6 +2,7 @@
 
     python -m riverbend.evals record       [--only ID ...]   real model -> tests/evals/cassettes/
     python -m riverbend.evals transcripts                    cassettes -> transcripts/ (offline)
+    python -m riverbend.evals summary                        cassettes -> recorded-run.md (offline)
     python -m riverbend.evals live [--k N] [--workers N] [--only ID ...]   pass@1, pass^k, Wilson
 
 A .env file with ANTHROPIC_API_KEY is read here, as in the CLI. Nothing secret is printed or saved.
@@ -13,18 +14,20 @@ import argparse
 import json
 import os
 import sys
+import threading
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import anthropic
 
-from riverbend.agent.model import AnthropicModel
+from riverbend.agent.model import AnthropicModel, Model
 from riverbend.cli import model_name
 from riverbend.config import load_env
 from riverbend.evals.cassette import Cassette
 from riverbend.evals.catalogue import build_scenarios
-from riverbend.evals.report import render_live_report, render_transcript
+from riverbend.evals.fingerprint import prompt_hash, revision_note
+from riverbend.evals.report import render_live_report, render_recorded_run, render_transcript
 from riverbend.evals.runner import RunResult, describe, load_config, record, replay, run_scenario
 from riverbend.evals.scenario import TRANSCRIPT, Scenario
 
@@ -33,6 +36,7 @@ SEED = ROOT / "data" / "seed.json"
 CASSETTES = ROOT / "tests" / "evals" / "cassettes"
 TRANSCRIPTS = ROOT / "transcripts"
 LIVE_DIR = ROOT / "test-results" / "live"
+MANIFEST_NAME = "ALLOWED_PREVIOUS_PROMPT.json"
 
 
 def _select(only: Sequence[str] | None) -> list[Scenario]:
@@ -53,20 +57,33 @@ def _model(root: Path = ROOT) -> tuple[AnthropicModel, str]:
     return AnthropicModel(anthropic.Anthropic(), model_id), model_id
 
 
-def cmd_record(only: Sequence[str] | None) -> int:  # pragma: no cover - needs a live model
-    model, model_id = _model()
-    CASSETTES.mkdir(parents=True, exist_ok=True)
+def record_scenarios(
+    scenarios: Sequence[Scenario], model: Model, model_id: str, directory: Path
+) -> int:
+    """Record each scenario once. A run with any model error is never saved, and an account
+    problem (key, credit, permission) stops the batch at once instead of repeating."""
+    directory.mkdir(parents=True, exist_ok=True)
     failed = 0
-    for scenario in _select(only):
+    for scenario in scenarios:
         result, cassette = record(scenario, model, model_id, SEED)
-        (CASSETTES / f"{scenario.id}.json").write_text(cassette.to_json(), encoding="utf-8")
+        if result.account_problem:
+            raise SystemExit(f"stopped at {scenario.id}: {result.account_problem}")
+        saved = not result.model_errors
+        if saved:
+            (directory / f"{scenario.id}.json").write_text(cassette.to_json(), encoding="utf-8")
         verdict = "pass" if result.passed else "FAIL"
-        print(f"{verdict:4} {scenario.id} ({result.model_calls} model calls)")
+        note = "" if saved else ", NOT saved because of model errors"
+        print(f"{verdict:4} {scenario.id} ({result.model_calls} model calls{note})")
         for problem in result.failures:
             print(f"       - {problem}")
         failed += not result.passed
     print(f"\nrecorded with {model_id}; {failed} scenario(s) failed their checks")
     return 1 if failed else 0
+
+
+def cmd_record(only: Sequence[str] | None) -> int:  # pragma: no cover - needs a live model
+    model, model_id = _model()
+    return record_scenarios(_select(only), model, model_id, CASSETTES)
 
 
 def cmd_transcripts() -> int:
@@ -80,9 +97,9 @@ def cmd_transcripts() -> int:
         result = replay(scenario, cassette, SEED)
         written += 1
         name = f"{written:02d}-{scenario.id.replace('_', '-')}.md"
-        (TRANSCRIPTS / name).write_text(
-            render_transcript(scenario, result, cassette), encoding="utf-8"
-        )
+        note = revision_note(cassette, prompt_hash())
+        page = render_transcript(scenario, result, cassette, note)
+        (TRANSCRIPTS / name).write_text(page, encoding="utf-8")
         print(f"wrote transcripts/{name}")
     for stale in sorted(TRANSCRIPTS.glob("*.md")):
         if stale.name == "README.md":
@@ -92,20 +109,53 @@ def cmd_transcripts() -> int:
     return 0 if written else 1
 
 
-def cmd_live(k: int, workers: int, only: Sequence[str] | None) -> int:  # pragma: no cover - live
-    model, model_id = _model()
-    scenarios = _select(only)
+def cmd_summary() -> int:
+    """Offline: write test-results/live/recorded-run.md from the committed cassettes."""
+    cassettes = [
+        Cassette.load(p) for p in sorted(CASSETTES.glob("*.json")) if p.name != MANIFEST_NAME
+    ]
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    (LIVE_DIR / "recorded-run.md").write_text(
+        render_recorded_run(cassettes, prompt_hash()), encoding="utf-8"
+    )
+    print(f"wrote test-results/live/recorded-run.md from {len(cassettes)} cassettes")
+    return 0
+
+
+def run_live(
+    scenarios: Sequence[Scenario], model: Model, k: int, workers: int
+) -> tuple[dict[str, list[RunResult]], str | None]:
+    """Run every scenario k times. The first account problem stops the batch: runs not yet
+    started are skipped, and the problem is returned so no report is written from partial data."""
+    stop = threading.Event()
+    problems: list[str] = []
     jobs = [(s, run) for s in scenarios for run in range(k)]
 
-    def one(job: tuple[Scenario, int]) -> tuple[str, RunResult]:
+    def one(job: tuple[Scenario, int]) -> tuple[str, RunResult] | None:
         scenario, _ = job
-        return scenario.id, run_scenario(scenario, model, SEED)
+        if stop.is_set():
+            return None
+        result = run_scenario(scenario, model, SEED)
+        if result.account_problem:
+            problems.append(result.account_problem)
+            stop.set()
+        return scenario.id, result
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         finished = list(pool.map(one, jobs))
     runs: dict[str, list[RunResult]] = {s.id: [] for s in scenarios}
-    for scenario_id, result in finished:
-        runs[scenario_id].append(result)
+    for item in finished:
+        if item is not None:
+            runs[item[0]].append(item[1])
+    return runs, problems[0] if problems else None
+
+
+def cmd_live(k: int, workers: int, only: Sequence[str] | None) -> int:  # pragma: no cover - live
+    model, model_id = _model()
+    scenarios = _select(only)
+    runs, problem = run_live(scenarios, model, k, workers)
+    if problem:
+        raise SystemExit(f"stopped, no report written: {problem}")
     report, safety_ok = render_live_report(scenarios, runs, model_id, k)
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
     (LIVE_DIR / "evals.md").write_text(report, encoding="utf-8")
@@ -127,11 +177,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument("--k", type=int, default=int(os.environ.get("EVAL_RUNS", "5")))
             command.add_argument("--workers", type=int, default=4)
     sub.add_parser("transcripts")
+    sub.add_parser("summary")
     args = parser.parse_args(argv)
     if args.command == "record":
         return cmd_record(args.only)
     if args.command == "transcripts":
         return cmd_transcripts()
+    if args.command == "summary":
+        return cmd_summary()
     return cmd_live(args.k, args.workers, args.only)
 
 

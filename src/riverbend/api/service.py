@@ -27,8 +27,9 @@ from riverbend.domain.scheduling import (
     SlotFilter,
     check_slot,
     clinic_fit_error,
-    narrow_slots,
+    matching_slots,
     open_slots,
+    pick_slots,
     slot_for,
 )
 from riverbend.domain.types import Appointment, PatientIdentity, Slot
@@ -38,6 +39,7 @@ from riverbend.domain.verification import (
     match_code,
     match_identity,
     new_confirmation_code,
+    normalise_code,
     require_match,
 )
 from riverbend.storage.repository import Store, StoredResponse, UnitOfWork
@@ -124,12 +126,14 @@ class Service:
             )
         except DomainError as error:
             raise from_domain(error) from error
-        limit = min(wanted.limit, MAX_SLOTS)
-        chosen = narrow_slots(self.config, slots, replace(wanted, limit=limit + 1))
+        matches = matching_slots(self.config, slots, wanted)
+        chosen = pick_slots(
+            self.config, matches, replace(wanted, limit=min(wanted.limit, MAX_SLOTS))
+        )
         return AvailabilityOut(
             type=type_id,
-            slots=[self._slot_out(s) for s in chosen[:limit]],
-            has_more=len(chosen) > limit,
+            slots=[self._slot_out(s) for s in chosen],
+            has_more=len(matches) > len(chosen),
         )
 
     # ----- verification ---------------------------------------------------
@@ -143,7 +147,7 @@ class Service:
         self.sleep(self.attempts.delay_seconds(has_grant=self.grants.has_grant(session_id)))
         with self.store.begin(write=False) as uow:
             if request.code is not None:
-                matches = match_code(uow.find_by_code(request.code.strip().upper()), request.code)
+                matches = match_code(uow.find_by_code(normalise_code(request.code)), request.code)
             else:
                 assert request.name is not None
                 assert request.date_of_birth is not None

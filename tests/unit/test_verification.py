@@ -21,6 +21,7 @@ from riverbend.domain.verification import (
     match_code,
     match_identity,
     new_confirmation_code,
+    normalise_code,
     require_match,
 )
 
@@ -49,6 +50,13 @@ def test_codes_use_the_unambiguous_alphabet_and_state_their_entropy() -> None:
 
 def test_codes_draw_from_the_injected_chooser() -> None:
     assert new_confirmation_code(lambda alphabet: alphabet[0]) == CODE_ALPHABET[0] * CODE_LENGTH
+
+
+def test_hyphens_spaces_and_case_do_not_matter_in_a_code(make_appointment: MakeAppointment) -> None:
+    mine = make_appointment(START, code="SGPMHB10")
+    assert normalise_code(" sgpm-hb 10 ") == "SGPMHB10"
+    assert match_code([mine], "SGPM-HB10") == [mine]
+    assert match_code([mine], "sgpm hb10") == [mine]
 
 
 def test_a_code_matches_only_its_own_appointment_ignoring_case_and_padding(

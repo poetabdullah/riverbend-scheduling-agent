@@ -166,14 +166,16 @@ def _open_slots_on(
 
 
 class PartOfDay(StrEnum):
-    MORNING = "morning"  # before noon
-    AFTERNOON = "afternoon"  # noon to before 17:00
+    """Clear ranges of local start time (A-15); the lunch hour from 12:00 to 13:00 is in neither."""
+
+    MORNING = "morning"  # before 12:00
+    AFTERNOON = "afternoon"  # 13:00 to before 17:00
     EVENING = "evening"  # 17:00 onwards
 
 
 _PART_OF_DAY_RANGES = {
     PartOfDay.MORNING: (time(0, 0), time(12, 0)),
-    PartOfDay.AFTERNOON: (time(12, 0), time(17, 0)),
+    PartOfDay.AFTERNOON: (time(13, 0), time(17, 0)),
     PartOfDay.EVENING: (time(17, 0), time.max),
 }
 
@@ -187,10 +189,11 @@ class SlotFilter:
     after: time | None = None  # local start time at or after
     before: time | None = None  # local start time before
     limit: int = 5
+    spread: bool = False  # choose slots spread over days and times, not the earliest ones
 
 
-def narrow_slots(config: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
-    """The earliest `limit` slots that match every filter (all in the hospital's local time)."""
+def matching_slots(config: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
+    """Every slot that matches the filters, in order (all in the hospital's local time)."""
     low, high = time.min, time.max
     if wanted.part_of_day is not None:
         low, high = _PART_OF_DAY_RANGES[wanted.part_of_day]
@@ -206,6 +209,59 @@ def narrow_slots(config: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter
         if wanted.before is not None and local.time() >= wanted.before:
             continue
         matches.append(slot)
-        if len(matches) == wanted.limit:
-            break
     return matches
+
+
+def _evenly(count: int, available: int) -> list[int]:
+    """`count` indices spread evenly across `available` positions (first and last included)."""
+    if count == 1:
+        return [0]
+    return [round(i * (available - 1) / (count - 1)) for i in range(count)]
+
+
+def _spread(config: ClinicConfig, matches: Sequence[Slot], limit: int) -> list[Slot]:
+    """Up to `limit` slots on different days and at different times.
+
+    With at least `limit` days, one slot on each of `limit` days spaced across the range, taking
+    the start, middle or end of each day in turn. With fewer days, the picks are shared out over
+    the days and spaced through each day. Any shortfall is filled with the earliest unused slots.
+    """
+    days: dict[object, list[Slot]] = {}
+    for slot in matches:
+        days.setdefault(slot.start.astimezone(config.zone).date(), []).append(slot)
+    ordered = list(days.values())
+    if len(ordered) >= limit:
+        chosen_days = _evenly(limit, len(ordered))
+        counts = [1] * limit
+    else:
+        base, extra = divmod(limit, len(ordered))
+        chosen_days = list(range(len(ordered)))
+        counts = [base + (1 if i < extra else 0) for i in range(len(ordered))]
+    picked: list[Slot] = []
+    for rank, (day_index, count) in enumerate(zip(chosen_days, counts, strict=True)):
+        day = ordered[day_index]
+        count = min(count, len(day))
+        if count == 1 and len(ordered) >= limit:
+            indices = [round((rank % 3) * (len(day) - 1) / 2)]  # start, middle, end in turn
+        else:
+            indices = _evenly(count, len(day))
+        picked += [day[i] for i in indices]
+    for slot in matches:
+        if len(picked) >= limit:
+            break
+        if slot not in picked:
+            picked.append(slot)
+    return sorted(picked, key=lambda slot: slot.start)
+
+
+def pick_slots(config: ClinicConfig, matches: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
+    """The slots to offer from the matches: the earliest ones, or a spread over days and times."""
+    if not matches:
+        return []
+    if wanted.spread:
+        return _spread(config, matches, wanted.limit)
+    return list(matches[: wanted.limit])
+
+
+def narrow_slots(config: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
+    return pick_slots(config, matching_slots(config, slots, wanted), wanted)

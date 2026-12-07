@@ -92,6 +92,16 @@ def test_availability_is_limited_filtered_and_says_when_there_is_more(api: Api) 
     assert api.slots(type_id, 5, weekdays="sunday") == []
 
 
+def test_spread_offers_different_days_and_times_but_the_default_is_the_earliest(api: Api) -> None:
+    type_id = api.clinic.types[0].id
+    earliest = api.slots(type_id, 5, part_of_day="afternoon")
+    spread = api.slots(type_id, 5, part_of_day="afternoon", spread="true")
+    days = {s["start"][:10] for s in spread}
+    assert len(days) == 5
+    assert all(int(s["start"][11:13]) >= 13 for s in spread)
+    assert len({s["start"][:10] for s in earliest}) < 5  # the default is the first five in a row
+
+
 @pytest.mark.parametrize(
     "params",
     [

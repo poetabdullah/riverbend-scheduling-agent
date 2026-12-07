@@ -1,0 +1,40 @@
+{
+  "scenario": "insurance_accepted",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
+  "patient_turns": [
+    "Do you take Aetna?"
+  ],
+  "replies": [
+    {
+      "text": "Let me check that for you.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "check_insurance",
+          "input": {
+            "plan": "Aetna"
+          }
+        }
+      ],
+      "usage": {
+        "input": 126,
+        "output": 62,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Yes, we accept Aetna. I can't say what your plan covers, so please check coverage details with Aetna or our billing team. Would you like to book an appointment?",
+      "tool_calls": [],
+      "usage": {
+        "input": 230,
+        "output": 54,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

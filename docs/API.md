@@ -20,7 +20,7 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 |---|---|
 | `GET /health` | Liveness. |
 | `GET /appointment-types` | The four types with durations, from the seed. |
-| `GET /availability?type=&from=&to=` | Open slots. Optional `limit` (1 to 20, default 5), `part_of_day` (`morning`, `afternoon`, `evening`), `weekdays` (repeatable, lower-case names), `after` and `before` (`HH:MM` local start). Returns `slots`, and `has_more`. Dates are local. |
+| `GET /availability?type=&from=&to=` | Open slots. Optional `limit` (1 to 20, default 5), `spread` (true: slots on different days and at different times, not the earliest ones), `part_of_day` (`morning` before 12:00, `afternoon` 13:00 to before 17:00, `evening` from 17:00), `weekdays` (repeatable, lower-case names), `after` and `before` (`HH:MM` local start). Returns `slots`, and `has_more`. Dates are local. |
 | `POST /appointments` | Book. Body `{type, start, name, date_of_birth}`. Returns `{dry_run, summary, appointment, code}`; `code` only when committed. |
 | `POST /appointment-lookup` | Verify and list. Body `{code}` or `{name, date_of_birth}`. Returns the matching appointments and `grant_expires_at`. A code unlocks only its own appointment; name plus date of birth unlocks that patient's active ones. |
 | `GET /appointments/{id}` | One appointment (needs a grant). Cancelled ones remain readable for audit. |

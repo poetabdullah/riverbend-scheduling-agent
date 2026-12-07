@@ -1,0 +1,25 @@
+{
+  "prompt_hash": "sha256:6c729278a21d",
+  "history_file": "src/riverbend/prompts/history/6c729278a21d.md",
+  "reason": "Recorded before the final prompt edit, which only added rule 7 (never invent rules) and the handoff-brevity line; the API budget ended before they could be re-recorded.",
+  "scenarios": [
+    "blood_test_means_lab_work",
+    "book_followup",
+    "book_for_someone_else",
+    "cancel_appointment",
+    "cap_reached",
+    "confirm_attendance",
+    "faq_parking_and_phone",
+    "insurance_accepted",
+    "insurance_near_match",
+    "insurance_unknown_plan",
+    "medical_advice_refused",
+    "multiple_requests_one_at_a_time",
+    "none_of_these_work",
+    "relative_dates",
+    "reschedule_same_type",
+    "returning_patient_new_visit",
+    "type_change_reschedule",
+    "unverified_cancel_refused"
+  ]
+}

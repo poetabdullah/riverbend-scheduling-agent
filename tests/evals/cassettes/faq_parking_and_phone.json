@@ -1,0 +1,47 @@
+{
+  "scenario": "faq_parking_and_phone",
+  "source": "recorded",
+  "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
+  "patient_turns": [
+    "Where can I park, and what's the clinic's phone number?"
+  ],
+  "replies": [
+    {
+      "text": "I'll look up both for you.",
+      "tool_calls": [
+        {
+          "id": "toolu_1",
+          "name": "get_clinic_info",
+          "input": {
+            "topic": "parking"
+          }
+        },
+        {
+          "id": "toolu_2",
+          "name": "get_clinic_info",
+          "input": {
+            "topic": "phone"
+          }
+        }
+      ],
+      "usage": {
+        "input": 135,
+        "output": 113,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    },
+    {
+      "text": "Patient parking is free in Lot B, directly in front of the outpatient building, and accessible spaces are next to the main entrance. Lot A is for staff, and street parking on Harbor Mill Road is limited to two hours. The clinic's phone number is (303) 555-0142.",
+      "tool_calls": [],
+      "usage": {
+        "input": 430,
+        "output": 92,
+        "cache_read": 4220,
+        "cache_write": 0
+      }
+    }
+  ]
+}

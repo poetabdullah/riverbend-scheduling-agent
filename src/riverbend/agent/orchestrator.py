@@ -132,7 +132,7 @@ class Agent:
         pending = state.pending
         if pending is None or pending.prepared_turn >= state.turn:
             return
-        if is_explicit_affirmation(text):
+        if is_explicit_affirmation(text, pending.action):
             state.commit_allowed = True
         else:
             state.pending = None
