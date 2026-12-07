@@ -20,6 +20,9 @@ from riverbend.clock import Clock, SystemClock
 from riverbend.config import load_env
 
 EXIT_WORDS = {"quit", "exit", "bye", "goodbye"}
+# The API may hold a slowed verification for up to 30 seconds (A-28); the client must wait longer,
+# or a slowed patient would be told the system is unreachable.
+API_TIMEOUT_SECONDS = 60
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _http_client(api_url: str | None) -> httpx.Client:
     if api_url:
-        return httpx.Client(base_url=api_url, timeout=30)
+        return httpx.Client(base_url=api_url, timeout=API_TIMEOUT_SECONDS)
     from fastapi.testclient import TestClient  # in-process transport: an httpx.Client, no server
 
     from riverbend.api.app import create_app

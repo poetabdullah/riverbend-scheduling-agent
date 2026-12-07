@@ -42,15 +42,20 @@ def test_an_installed_package_uses_the_copy_it_carries(
     assert seed_path_from_env({}) == packaged
 
 
-def test_the_working_directory_beats_the_packaged_copy(
+def test_a_stray_seed_in_the_working_directory_does_not_replace_the_packaged_copy(
     nowhere: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An installed service started in a folder that holds another clinic's data/seed.json must
+    still serve its own facts."""
     packaged = nowhere / "packaged.json"
     packaged.write_text("{}")
     monkeypatch.setattr(env, "PACKAGED_SEED_PATH", packaged)
     (nowhere / "data").mkdir()
-    (nowhere / "data" / "seed.json").write_text("{}")
-    assert seed_path_from_env({}) == DEFAULT_SEED_PATH
+    (nowhere / "data" / "seed.json").write_text('{"another": "clinic"}')
+    assert seed_path_from_env({}) == packaged
+    assert seed_path_from_env({"RIVERBEND_SEED_PATH": "/etc/clinic.json"}) == Path(
+        "/etc/clinic.json"
+    )
 
 
 def test_with_no_seed_anywhere_the_error_will_name_the_default(nowhere: Path) -> None:

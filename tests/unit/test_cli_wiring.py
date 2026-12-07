@@ -3,6 +3,7 @@ model client, the `--api-url` client and the PENDING_TTL_MINUTES setting (R-08, 
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from riverbend.agent.model import ScriptedModel
 from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES
 from riverbend.clock import FixedClock
 from riverbend.config import EnvReport
+from riverbend.domain.verification import AttemptTracker
 
 WITH_KEY = EnvReport(None, True, ("ANTHROPIC_API_KEY",), (), (), True)
 FAKE_KEY = "sk-ant-not-a-real-key-0000"  # pragma: allowlist secret - a fake, never sent anywhere
@@ -112,6 +114,18 @@ def test_the_api_url_option_builds_a_plain_client_for_that_address() -> None:
     client = cli._http_client("http://scheduling.example.test:8123")
     assert isinstance(client, httpx.Client)
     assert str(client.base_url).startswith("http://scheduling.example.test:8123")
+    client.close()
+
+
+def test_the_client_waits_longer_than_the_longest_delay_the_api_can_impose() -> None:
+    default = next(
+        f.default for f in dataclasses.fields(AttemptTracker) if f.name == "max_delay_seconds"
+    )
+    assert isinstance(default, float)
+    longest: float = default
+    client = cli._http_client("http://scheduling.example.test:8123")
+    assert client.timeout.read is not None
+    assert client.timeout.read > longest
     client.close()
 
 

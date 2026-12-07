@@ -51,7 +51,7 @@ Accepted insurance plans: Aetna, Anthem Blue Cross Blue Shield, Cigna, Humana, M
 **The rules the scheduling system enforces, whatever the assistant says**
 - No double-booking, and no appointments in the past, outside office hours or on a closed date. A booking must start at least 60 minutes from now and within 60 days.
 - Rescheduling keeps the appointment type.
-- Cancelling, rescheduling and confirming need verification: name plus date of birth, or the confirmation code. A wrong guess and an unknown record look exactly the same, three failed attempts stop that conversation from verifying any more, and no record is ever locked.
+- Cancelling, rescheduling and confirming need verification: name plus date of birth, or the confirmation code. A wrong guess and an unknown record look exactly the same, three failed attempts stop that conversation from verifying any more, and no record is ever locked. (Session ids are chosen by the caller, so against someone deliberately rotating them these limits are speed bumps, not a barrier; see A-28.)
 - A patient may hold at most 3 upcoming appointments, and one conversation may book at most 2.
 - If a patient has several appointments, the assistant must be told which one is meant before it changes any.
 

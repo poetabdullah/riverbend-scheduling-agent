@@ -145,6 +145,16 @@ def test_api_starts_and_serves_a_route(api_url: str, tmp_path: Path) -> None:
             time.sleep(0.25)
     with urllib.request.urlopen(f"{api_url}/appointment-types", timeout=5) as response:
         assert len(json.loads(response.read())) == 4  # the migrated database and seed are wired
+    wrong = urllib.request.Request(  # the real default delay path, in the installed package
+        f"{api_url}/appointment-lookup",
+        data=json.dumps({"code": "NOPE2345"}).encode(),
+        headers={"Content-Type": "application/json", "X-Session-Id": "smoke-lookup-0001"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(wrong, timeout=10)
+    with refused.value:  # an HTTPError is also the open response: close it
+        assert refused.value.code == 404
+        assert json.loads(refused.value.read())["code"] == "not_found"
     seed = json.loads((ROOT / "data" / "seed.json").read_text(encoding="utf-8"))
     with urllib.request.urlopen(f"{api_url}/clinic-info", timeout=5) as response:
         assert json.loads(response.read())["name"] == seed["hospital"]["name"]

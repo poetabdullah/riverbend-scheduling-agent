@@ -380,12 +380,22 @@ def test_a_model_failure_is_recorded_and_logged_with_its_details(
 # ----- failure paths of a commit and of tool calls ----------------------------------------
 
 
-class FlakyHttp:
-    """Delegates to the real in-process API but fails the next `drops` commits as unreachable,
-    after the server has already carried them out when `after_commit` is set."""
+SERVER_FAILURE = {
+    "code": "internal_error",
+    "message": "Something went wrong on our side.",
+    "next_step": "Apologise and offer to hand the patient to clinic staff.",
+}
 
-    def __init__(self, inner: Any, drops: int, *, after_commit: bool) -> None:
-        self.inner, self.drops, self.after_commit = inner, drops, after_commit
+
+class FlakyHttp:
+    """Delegates to the real in-process API but fails the next `drops` commits: as unreachable, or
+    (with `status`) as an answer from a server that failed; after the server has already carried
+    the change out when `after_commit` is set."""
+
+    def __init__(
+        self, inner: Any, drops: int, *, after_commit: bool, status: int | None = None
+    ) -> None:
+        self.inner, self.drops, self.after_commit, self.status = inner, drops, after_commit, status
         self.commits: list[str | None] = []
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:
@@ -399,6 +409,8 @@ class FlakyHttp:
                     self.inner.request(
                         method, url, **kwargs
                     )  # the server did it, the reply was lost
+                if self.status is not None:
+                    return httpx2.Response(self.status, json=SERVER_FAILURE)
                 raise httpx2.ConnectError("connection dropped")
         return self.inner.request(method, url, **kwargs)
 
@@ -445,6 +457,52 @@ def test_two_lost_responses_say_the_outcome_is_unknown_and_never_rebook(make_rig
     assert "Do not make the change again" in result["next_step"]
     assert rig.agent.state.pending is None
     assert len(flaky.commits) == 2
+
+
+def test_a_server_error_after_the_write_is_retried_with_the_same_key_and_books_once(
+    make_rig: MakeRig,
+) -> None:
+    """A 500 can follow a write that was already committed, so it is as uncertain as a lost
+    connection: retry once with the same key rather than re-prepare under a new one."""
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=1, after_commit=True, status=500)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    assert rig.last_tool_result()["done"] is True
+    assert len(flaky.commits) == 2
+    assert flaky.commits[0] == flaky.commits[1]
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-8888"},
+    )
+    assert len(found.json()["appointments"]) == 1
+
+
+def test_two_server_errors_say_the_outcome_is_unknown_and_never_rebook(make_rig: MakeRig) -> None:
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=2, after_commit=True, status=503)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    result = rig.last_tool_result()
+    assert result["code"] == "outcome_unknown"
+    assert "Do not make the change again" in result["next_step"]
+    assert len(flaky.commits) == 2
+    assert flaky.commits[0] == flaky.commits[1]
+
+
+def test_a_refusal_is_not_retried(make_rig: MakeRig) -> None:
+    """A 4xx means the change was not made, so there is nothing to repeat."""
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=2, after_commit=False, status=409)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    assert rig.last_tool_result()["code"] == "internal_error"  # the stand-in's body, passed on
+    assert len(flaky.commits) == 1
+    assert rig.agent.state.pending is None
 
 
 def test_a_type_error_inside_a_handler_is_a_defect_not_a_schema_mistake(
@@ -562,6 +620,36 @@ def test_an_expired_verification_is_reported_as_expired_not_as_wrong_details(
     assert "verify_patient" in result["next_step"]
     assert rig.agent.state.pending is None
     assert "Verification has expired" in state_text(rig.model.requests[-1])
+
+
+@pytest.mark.parametrize("tool", ["prepare_confirm", "prepare_reschedule"])
+def test_every_change_to_an_appointment_needs_a_live_verification(
+    make_rig: MakeRig, tool: str
+) -> None:
+    """The guard is in all three prepares; cancel is covered above."""
+    arguments = {"appointment": "a1"} | ({"slot": "s1"} if tool == "prepare_reschedule" else {})
+    script: list[Step] = [
+        VERIFY,
+        call("find_slots", type="follow-up", when="Friday 18 December", next_range=False),
+        say("Verified, and here are some times."),
+        call(tool, **arguments),
+        say("Please tell me your details again."),
+    ]
+    rig = make_rig(script)
+    before = seed_appointment(rig)["appointment"]["start"]
+    rig.agent.handle("what do I have, and what is open Friday? Alex Doe, 2 January 1990")
+    rig.clock.advance(minutes=16)
+    rig.agent.handle("change it")
+    result = last_result(rig)
+    assert result["code"] == "verification_expired"
+    assert "verify_patient" in result["next_step"]
+    assert rig.agent.state.pending is None
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-6666"},
+    ).json()["appointments"]
+    assert [a["start"] for a in found] == [before]  # nothing was changed
 
 
 def test_verifying_again_starts_a_new_verification(make_rig: MakeRig) -> None:

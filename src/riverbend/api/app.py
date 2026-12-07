@@ -199,13 +199,13 @@ def _build_app(  # noqa: C901 - one function registering the documented routes
 
     @app.post("/appointment-lookup", response_model=LookupOut, responses=ERRORS)
     async def lookup(body: LookupIn, session: Session) -> LookupOut:
-        wait = service.begin_lookup(session)
+        attempt = service.begin_lookup(session)
         try:
-            await service.sleep(wait)  # a delay under attack holds no worker thread
-        except BaseException:  # the caller went away: hand the reserved attempt back
-            service.abandon_lookup(session)
+            await service.sleep(attempt.delay_seconds)  # a delay under attack holds no thread
+            return await run_in_threadpool(service.finish_lookup, attempt, body)
+        except BaseException:  # cancelled at any point, or the lookup raised
+            attempt.release(failed=False)  # a no-op if finish_lookup already settled it
             raise
-        return await run_in_threadpool(service.finish_lookup, session, body)
 
     @app.get("/appointments/{appointment_id}", response_model=AppointmentOut, responses=ERRORS)
     def get_appointment(appointment_id: UUID, session: Session) -> AppointmentOut:

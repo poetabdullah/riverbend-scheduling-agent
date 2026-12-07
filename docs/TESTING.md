@@ -1,6 +1,6 @@
 # Testing
 
-Automated tests are the QA. `make ci` is the only definition of "passing"; GitHub Actions and the pre-push hook run the same Make targets. `make ci` covers the lock check, the secrets scan, lint, types, the tests with coverage and the build smoke test, on one interpreter. GitHub adds the dependency audit (`make audit`, needs network), the branch-name and PR-title check, and the test matrix on Python 3.14 and 3.15.
+Automated tests are the QA. `make ci` is what the pre-push hook runs and what a change must pass before it is pushed: the lock check, the secrets scan, lint, types, the tests with coverage and the build smoke test, on one interpreter. GitHub Actions runs the same Make targets and adds the dependency audit (`make audit`, needs network), the branch-name and PR-title check, and the test matrix on Python 3.14 and 3.15, so a change is passing when CI is green.
 
 | Layer | Where | Runs in | Target |
 |---|---|---|---|

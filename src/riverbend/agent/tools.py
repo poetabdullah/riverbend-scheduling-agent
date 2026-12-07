@@ -36,6 +36,8 @@ from riverbend.agent.state import (
 )
 from riverbend.clock import Clock
 
+SERVER_ERROR = 500  # an HTTP status from here up is the server's failure, not a refusal
+
 CLINIC_TOPICS = (
     "hours", "address", "directions", "parking", "phone", "public_transit", "faq",
     "appointment_types",
@@ -599,11 +601,12 @@ class ToolBox:
     def _refusal(self, why: str, next_step: str) -> ToolResult:
         return _error("commit_refused", why, next_step)
 
-    def _commit_once_more_if_unreachable(self, pending: Pending) -> dict[str, Any]:
-        """Send the commit. If the connection fails the change may or may not have happened, so
-        retry once with the same idempotency key (a repeat returns the first result instead of
-        acting twice). A second failure leaves the outcome unknown and says so, so the patient is
-        never told the system is down when a booking may exist, and is not asked to book again."""
+    def _commit_with_one_retry(self, pending: Pending) -> dict[str, Any]:
+        """Send the commit. If the connection fails, or the server answers with an error of its
+        own (5xx), the change may or may not have happened, so retry once with the same
+        idempotency key (a repeat returns the first result instead of acting twice). A second
+        failure leaves the outcome unknown and says so, so the patient is never told the system
+        is down when a booking may exist, and is not asked to book again."""
         for attempt in (1, 2):
             try:
                 return self.client.change(
@@ -614,7 +617,7 @@ class ToolBox:
                     key=pending.idempotency_key,
                 )
             except ApiProblem as problem:
-                if problem.code != "api_unreachable":
+                if problem.status < SERVER_ERROR:  # a refusal: the change was not made
                     self.state.pending = None
                     raise
                 if attempt == 2:
@@ -622,7 +625,7 @@ class ToolBox:
                     raise ApiProblem(
                         503,
                         "outcome_unknown",
-                        "The connection failed, so it is not known whether the change was made.",
+                        "The request failed, so it is not known whether the change was made.",
                         "Do not make the change again. Tell the patient, and offer to check "
                         "their appointment by looking it up, or a staff handoff.",
                     ) from problem
@@ -652,7 +655,7 @@ class ToolBox:
                 "The prepared action expired.",
                 "Verify again if needed, then prepare and read back again.",
             )
-        result = self._commit_once_more_if_unreachable(pending)
+        result = self._commit_with_one_retry(pending)
         self.state.pending = None
         self.state.flow = None
         self.events.record(FLOW_COMPLETED, self.state.session_id, flow=pending.action)

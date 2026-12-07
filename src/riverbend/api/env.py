@@ -34,11 +34,14 @@ def db_path_from_env(environ: Mapping[str, str]) -> Path:
 
 
 def seed_path_from_env(environ: Mapping[str, str]) -> Path:
-    """RIVERBEND_SEED_PATH, else data/seed.json in the working directory (a clone), else the copy
-    packaged in the wheel. If none exists the default is returned, so the error names it."""
+    """RIVERBEND_SEED_PATH, else the copy packaged in the wheel, else data/seed.json in the working
+    directory (a clone, where no packaged copy exists). The packaged copy comes first so that an
+    installed service started in a directory that happens to hold another data/seed.json does not
+    quietly serve another clinic's facts. If none exists the default is returned, so the error
+    names it."""
     if "RIVERBEND_SEED_PATH" in environ:
         return Path(environ["RIVERBEND_SEED_PATH"])
-    for candidate in (DEFAULT_SEED_PATH, PACKAGED_SEED_PATH):
+    for candidate in (PACKAGED_SEED_PATH, DEFAULT_SEED_PATH):
         if candidate.is_file():
             return candidate
     return DEFAULT_SEED_PATH

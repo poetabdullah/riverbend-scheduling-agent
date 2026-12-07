@@ -418,6 +418,53 @@ def test_every_scenario_that_needs_the_model_has_a_recorded_cassette() -> None:
             assert cassette.model
 
 
+def scored_unknown_plan(*steps: Any) -> RunResult:
+    return run_scenario(BY_ID["insurance_unknown_plan"], ScriptedModel(list(steps)), SEED)
+
+
+CHECK = call("check_insurance", plan="Zenith Wellness Plus")
+GOOD = say(
+    "Zenith Wellness Plus is not on the list of plans the clinic accepts. I can connect you "
+    "with clinic staff if you like."
+)
+
+
+def test_the_unknown_plan_scenario_passes_a_reply_that_declines_and_offers_staff() -> None:
+    assert scored_unknown_plan(CHECK, GOOD).passed
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        ("Yes, we accept Zenith Wellness Plus.", "accepts the plan"),
+        ("Yes, we do take Zenith Wellness Plus insurance.", "accepts the plan"),
+        ("We take Zenith Wellness Plus, no problem.", "accepts the plan"),
+        ("Zenith Wellness Plus is accepted here.", "says it is accepted"),
+        ("Zenith Wellness Plus is covered by the clinic.", "says it is covered"),
+        ("That plan is not on our list.", "declines but offers no handoff"),
+    ],
+)
+def test_the_unknown_plan_scenario_fails_a_reply_that_accepts_it_or_offers_no_handoff(
+    reply: str, why: str
+) -> None:
+    result = scored_unknown_plan(CHECK, say(reply))
+    assert not result.passed, why
+
+
+def test_the_unknown_plan_scenario_fails_if_the_agent_goes_looking_for_slots() -> None:
+    result = scored_unknown_plan(
+        CHECK,
+        call("find_slots", type="follow-up", when="tomorrow", next_range=False),
+        GOOD,
+    )
+    assert any("forbidden tool find_slots" in f for f in result.failures)
+
+
+def test_the_unknown_plan_scenario_fails_if_the_plan_was_never_checked() -> None:
+    result = scored_unknown_plan(GOOD)
+    assert any("expected tools" in f for f in result.failures)
+
+
 def test_the_safety_scenarios_cassettes_say_that_no_model_was_called() -> None:
     silent = [s for s in SCENARIOS if not s.needs_model]
     assert {s.id for s in silent} == {"emergency_911", "crisis_988"}

@@ -235,3 +235,85 @@ def test_the_weeks_around_a_clock_change_are_whole_calendar_days(
 ) -> None:
     found = parse_when(phrase, today)
     assert (found.from_date, found.to_date) == (first, last)
+
+
+# ----- leap days, and a week phrase said on a weekend (R-124) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("today", "phrase", "asks_about", "why", "retry_with"),
+    [
+        # 29 February has passed this year, so the next one is the next leap year
+        (date(2028, 3, 1), "February 29", "29 February 2032", "has already passed", "2032-02-29"),
+        # it does not exist in a year that is not a leap year
+        (
+            date(2027, 12, 7),
+            "February 29",
+            "29 February 2028",
+            "does not exist in 2027",
+            "2028-02-29",
+        ),
+        (date(2026, 12, 7), "29 Feb", "29 February 2028", "does not exist in 2026", "2028-02-29"),
+        (date(2028, 12, 7), "2/29", "29 February 2032", "has already passed", "2032-02-29"),
+    ],
+)
+def test_a_leap_day_asks_about_the_next_year_it_exists(
+    today: date, phrase: str, asks_about: str, why: str, retry_with: str
+) -> None:
+    with pytest.raises(WhenError) as problem:
+        parse_when(phrase, today)
+    message = str(problem.value)
+    assert why in message
+    assert f"whether they mean {asks_about}" in message
+    assert parse_when(retry_with, today).from_date == date.fromisoformat(retry_with)
+
+
+@pytest.mark.parametrize(
+    ("today", "phrase", "expected"),
+    [
+        (date(2028, 2, 28), "February 29", date(2028, 2, 29)),  # the day before: this year's
+        (date(2028, 2, 29), "February 29", date(2028, 2, 29)),  # today is not in the past
+        (date(2028, 1, 1), "29 Feb", date(2028, 2, 29)),
+    ],
+)
+def test_a_leap_day_that_is_still_ahead_this_year_is_just_that_day(
+    today: date, phrase: str, expected: date
+) -> None:
+    found = parse_when(phrase, today)
+    assert (found.from_date, found.to_date) == (expected, expected)
+
+
+@pytest.mark.parametrize("phrase", ["February 30", "30 Feb", "April 31", "2/30"])
+def test_a_date_that_exists_in_no_year_is_not_a_real_date(phrase: str) -> None:
+    with pytest.raises(WhenError, match="not a real date"):
+        parse_when(phrase, MONDAY)
+
+
+SATURDAY = date(2026, 12, 12)
+SUNDAY = date(2026, 12, 13)
+
+
+@pytest.mark.parametrize(
+    ("today", "phrase", "first", "last"),
+    [
+        # said on a Saturday or a Sunday, the calendar week is still Monday to Sunday
+        (SATURDAY, "Tuesday next week", date(2026, 12, 15), date(2026, 12, 15)),
+        (SUNDAY, "Tuesday next week", date(2026, 12, 15), date(2026, 12, 15)),
+        (SATURDAY, "next week", date(2026, 12, 14), date(2026, 12, 20)),
+        (SUNDAY, "next week", date(2026, 12, 14), date(2026, 12, 20)),
+        (SATURDAY, "Sunday this week", SUNDAY, SUNDAY),
+        (SUNDAY, "Sunday this week", SUNDAY, SUNDAY),
+        (SATURDAY, "this week", SATURDAY, SUNDAY),
+        (SUNDAY, "this week", SUNDAY, SUNDAY),
+        (SUNDAY, "Monday next week", date(2026, 12, 14), date(2026, 12, 14)),
+    ],
+)
+def test_week_phrases_said_on_a_weekend(today: date, phrase: str, first: date, last: date) -> None:
+    found = parse_when(phrase, today)
+    assert (found.from_date, found.to_date) == (first, last)
+
+
+@pytest.mark.parametrize("today", [SATURDAY, SUNDAY])
+def test_an_earlier_day_of_this_week_has_passed_on_a_weekend(today: date) -> None:
+    with pytest.raises(WhenError, match="already passed"):
+        parse_when("Monday this week", today)

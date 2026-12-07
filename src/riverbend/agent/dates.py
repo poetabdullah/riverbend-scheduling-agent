@@ -97,24 +97,37 @@ def _find_clock(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     return None
 
 
-def _make_date(year: int | None, month: int, day: int, today: date) -> date:
-    """A date the patient named. Without a year it is this year's; if that has passed, the patient
-    is asked whether they mean next year, because guessing it would book the wrong year."""
+def _real_date(year: int, month: int, day: int) -> date | None:
     try:
-        found = date(year or today.year, month, day)
+        return date(year, month, day)
     except ValueError:
-        raise WhenError(f"{month}/{day} is not a real date") from None
-    if year is None and found < today:
-        try:
-            following = date(today.year + 1, month, day)
-        except ValueError:
-            raise WhenError(f"{month}/{day} is not a real date") from None
-        raise WhenError(
-            f"{found.day} {found:%B} has already passed this year. Ask the patient whether they "
-            f"mean {following.day} {following:%B %Y}; if they say yes, call find_slots again "
-            f"with when='{following.isoformat()}'. Do not assume."
-        )
-    return found
+        return None
+
+
+def _make_date(year: int | None, month: int, day: int, today: date) -> date:
+    """A date the patient named. Without a year it is this year's; if that has passed, or does not
+    exist this year (29 February), the patient is asked whether they mean the next year it exists,
+    because guessing it would book the wrong year."""
+    if year is not None:
+        found = _real_date(year, month, day)
+        if found is None:
+            raise WhenError(f"{month}/{day} is not a real date")
+        return found
+    this_year = _real_date(today.year, month, day)
+    if this_year is not None and this_year >= today:
+        return this_year
+    following = next(
+        (d for y in range(today.year + 1, today.year + 9) if (d := _real_date(y, month, day))),
+        None,
+    )  # eight years always reach a leap day
+    if following is None:
+        raise WhenError(f"{month}/{day} is not a real date")
+    named = f"{day} {following:%B}"
+    why = "has already passed this year" if this_year else f"does not exist in {today.year}"
+    raise WhenError(
+        f"{named} {why}. Ask the patient whether they mean {named} {following.year}; if they "
+        f"say yes, call find_slots again with when='{following.isoformat()}'. Do not assume."
+    )
 
 
 def _next_weekday(today: date, name: str, *, next_week: bool) -> date:
