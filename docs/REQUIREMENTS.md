@@ -145,8 +145,8 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-76 | test-results/ holds JUnit XML and a coverage summary. | Clarification C-17 | confirmed | Makefile (test target); test-results/ | unit/test_repo_files.py |
 | R-77 | README gives prerequisites, setup, one run command and one test command, and the docs the assignment lists exist. | Assignment §Docs | stated | README.md; docs/ | unit/test_readme.py |
 | R-79 | At least seven transcripts exist (one per core flow plus one edge case), each from a real agent run. | Assignment §Docs; A-12 | decided | evals/report.py (render_transcript); evals/__main__.py (transcripts) | evals/test_evals.py |
-| R-80 | AI thread exports are committed to ai-threads/. | Clarification C-01 | confirmed | ai-threads/README.md; the author exports the build session there before submitting (not done by the code) | unit/test_repo_files.py (the folder exists); the export itself is a manual step |
-| R-81 | The public repo contains no secrets, correspondence or assignment-page text. | Decision; A-14 | decided | .gitignore; make hygiene (secrets scan in CI); .local/ is ignored | unit/test_repo_files.py (no secret or scratch file is tracked) |
+| R-80 | AI thread exports are committed to ai-threads/, with the author's email addresses, the organiser's name and address, home paths and the hostname redacted and no key-shaped string. | Clarification C-01 | confirmed | ai-threads/README.md (the index and the rules); ai-threads/part-1-session-*.md (converted session logs) and part-1.md (the `/export`); .pre-commit-config.yaml (the large-file and secrets hooks skip only ai-threads/*.md) | unit/test_ai_threads.py |
+| R-81 | The public repo contains no secrets, correspondence or assignment-page text, except ai-threads/: the exported AI sessions the submission requires (R-80) keep the assignment's wording and the organiser's pasted reply, with names and addresses redacted. | Decision; A-14 | decided | .gitignore; make hygiene (secrets scan in CI); .local/ is ignored | unit/test_repo_files.py (no secret or scratch file is tracked) |
 
 ## Merged and moved IDs
 
