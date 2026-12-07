@@ -406,12 +406,19 @@ class ToolBox:
             if ref.flag:
                 entry["needs_attention"] = ref.flag
             shown.append(entry)
+        self.state.note_appointments()
         return ToolResult({"verified": True, "appointments": shown})
 
     def _remember(self, item: dict[str, Any]) -> AppointmentRef:
         handle = self.state.appointment_handle(item["id"])
         ref = AppointmentRef(
-            handle, item["id"], item["type_name"], item["description"], item["status"], item["flag"]
+            handle,
+            item["id"],
+            item["type_name"],
+            item["description"],
+            item["status"],
+            item["start"],
+            item["flag"],
         )
         self.state.appointments[handle] = ref
         return ref
@@ -493,10 +500,36 @@ class ToolBox:
             "booking", "POST", "/appointments", body, detail=_dob_detail(date_of_birth)
         )
 
+    def _which_appointment(self, handle: str) -> ToolResult | None:
+        """With several appointments the agent may not pick one: the patient's own words must name
+        the one being changed (R-22). Otherwise the refusal tells the model to ask and wait."""
+        if not self.state.choice_needed():
+            return None
+        named = self.state.patient_choice()
+        if named == handle:
+            return None
+        if named is None:
+            return _error(
+                "which_appointment",
+                "The patient has several appointments and has not said which one.",
+                "List them by type and time, ask which one they mean, and end your turn. Prepare "
+                "the change only after their answer names one.",
+            )
+        ref = self.state.appointments[named]
+        return _error(
+            "which_appointment",
+            f"The patient's words point to {named} ({ref.type_name}, {ref.description}), "
+            f"not {handle}.",
+            f"Do not switch on your own: ask whether they mean {named} or {handle}, and end "
+            "your turn.",
+        )
+
     def _prepare_reschedule(self, appointment: str, slot: str) -> ToolResult:
         current, chosen = self.state.appointments.get(appointment), self._slot(slot)
         if current is None:
             return self._unknown_handle("appointment", appointment)
+        if (blocked := self._which_appointment(appointment)) is not None:
+            return blocked
         if chosen is None:
             return self._unknown_handle("slot", slot)
         body = {"start": chosen.start, "type": chosen.type_id}  # the API refuses a type change
@@ -507,6 +540,8 @@ class ToolBox:
         current = self.state.appointments.get(appointment)
         if current is None:
             return self._unknown_handle("appointment", appointment)
+        if (blocked := self._which_appointment(appointment)) is not None:
+            return blocked
         return self._prepare(
             "cancellation", "DELETE", f"/appointments/{current.id}", None, appointment
         )
@@ -515,6 +550,8 @@ class ToolBox:
         current = self.state.appointments.get(appointment)
         if current is None:
             return self._unknown_handle("appointment", appointment)
+        if (blocked := self._which_appointment(appointment)) is not None:
+            return blocked
         path = f"/appointments/{current.id}/confirm"
         return self._prepare("confirmation", "POST", path, None, appointment)
 
@@ -581,6 +618,8 @@ class ToolBox:
         self.state.flow = None
         self.events.record(FLOW_COMPLETED, self.state.session_id, flow=pending.action)
         ref = self._remember(result["appointment"])
+        self.state.spend_choice()  # the words that named this appointment do not name the next
+        self.state.note_appointments()  # a second booking means the patient must choose later
         out: dict[str, Any] = {
             "done": True,
             "appointment": ref.handle,

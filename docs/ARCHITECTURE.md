@@ -98,6 +98,16 @@ Each of the 24 scenarios (`src/riverbend/evals/catalogue.py`) asserts the tool s
 - **In-process API for the CLI.** One command and no server; a network client works the same way through `--api-url`.
 - **Identity is name plus date of birth.** There is no account system, so booking is unauthenticated by design and a stranger who knows both could fill a patient's cap (A-19); a handoff is the remedy.
 
+## Known limitations
+What was not measured or not proven, so a reader does not have to infer it.
+- **No live pass^k.** One full live pass was made (k = 1, 24 of 24 scenarios). The k = 5 run never completed because the API budget ran out. The pass@1, pass^k and Wilson tooling exists and is tested offline, and `make evals-live` is documented in `docs/TESTING.md`, but no reliability figure is claimed.
+- **18 of the 22 model-backed cassettes were recorded under the previous prompt revision** (`6c729278a21d`). The current prompt differs only by rule 7 and the handoff-brevity line (`src/riverbend/prompts/history/`). `tests/evals/cassettes/ALLOWED_PREVIOUS_PROMPT.json` names those scenarios and that exact hash; any other prompt or tool-schema edit fails the suite (R-150). So the guard is exact but not uniform: those 18 recordings are not evidence about the final wording.
+- **The token and latency figures in A-20 predate the final prompt.** They come from the smoke run made before the later prompt edits and the slot and read-back changes, so the cached-prefix size and hit rate are for an earlier prompt.
+- **R-22 is enforced in code but has never been seen with the real model.** The prompt and tool schemas were frozen, so no recorded scenario has a patient with several appointments (A-23). The guard accepts a choice only when the patient's own words name exactly one appointment by weekday, date, type or ordinal; unfamiliar phrasing costs one extra question, and a weekday said for the new time can still name an appointment on that day, which the read-back and the patient's yes catch. Unit and agent tests with a scripted model cover it.
+- **The booking route reveals that a name and date of birth already hold the maximum appointments** (A-19). That is an oracle for guessing a date of birth; the only remedy is a staff handoff. It was accepted because booking needs the same credentials that verification accepts.
+- **Mutation testing has not been run.** The workflow exists (pinned to Python 3.14) but has never been run, so no kill rate is claimed.
+- **Two scenarios are missing from the recordings:** an injection arriving in a tool result (covered by an agent test) and the model's own judgement on emergency wording the keyword net misses.
+
 ## Out of scope
 - Delivery of codes and reminders by SMS or email.
 - Telling apart two patients with the same name and date of birth: the API links them as one patient and the remedy is a staff handoff.

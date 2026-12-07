@@ -470,3 +470,250 @@ def test_a_prepared_action_never_outlives_the_default_verification_grant() -> No
     from riverbend.domain.config import Settings
 
     assert Settings().grant_ttl_minutes >= PENDING_TTL_MINUTES  # R-31: no longer than the grant
+
+
+# ----- several appointments: the patient's own words must name the one (R-22) -----------------
+
+
+def two_appointments(rig: Rig) -> dict[str, Any]:
+    """Alex Doe holds a Tuesday 15 and a Wednesday 16 December follow-up; returns the second."""
+    seed_appointment(rig, "2026-12-15", "seed-session-0001")
+    return seed_appointment(rig, "2026-12-16", "seed-session-0002")
+
+
+def last_result(rig: Rig) -> dict[str, Any]:
+    return tool_results(rig.model.requests[-1]["messages"])[-1]
+
+
+def active_ids(rig: Rig) -> list[str]:
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-5555"},
+    )
+    return [a["id"] for a in found.json()["appointments"]]
+
+
+def test_with_two_appointments_the_agent_must_ask_and_cannot_pick(make_rig: MakeRig) -> None:
+    rig = make_rig(
+        [
+            VERIFY,
+            call("prepare_cancel", appointment="a1"),  # picked without asking: refused
+            say("You have two appointments. Which one should I cancel?"),
+            call("prepare_cancel", appointment="a2"),  # the patient has named one: allowed
+            say("Cancel your second appointment?"),
+            commit,
+            say("Cancelled."),
+        ]
+    )
+    second = two_appointments(rig)
+    rig.agent.handle("cancel my appointment; Alex Doe, 2 January 1990")
+    refused = last_result(rig)
+    assert refused["code"] == "which_appointment"
+    assert "ask which one" in refused["next_step"]
+    assert rig.agent.state.pending is None  # nothing was prepared
+    rig.agent.handle("the second one, on the 16th")
+    assert rig.agent.state.pending is not None
+    assert "Wednesday 16 December" in rig.agent.state.pending.read_back
+    rig.agent.handle("yes")
+    assert second["appointment"]["id"] not in active_ids(rig)  # the one they named is gone
+    assert len(active_ids(rig)) == 1  # and only that one
+    assert rig.agent.state.choice_needed() is False  # down to one, so nothing left to choose
+
+
+@pytest.mark.parametrize(
+    ("tool", "action"), [("prepare_confirm", "confirmation"), ("prepare_cancel", "cancellation")]
+)
+def test_confirm_and_cancel_are_refused_until_the_patient_names_one(
+    make_rig: MakeRig, tool: str, action: str
+) -> None:
+    script: list[Step] = [
+        VERIFY,
+        call(tool, appointment="a1"),
+        say("Which one?"),
+        call(tool, appointment="a2"),
+        say("Go ahead?"),
+    ]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("I want to confirm or cancel; Alex Doe, 2 January 1990")
+    assert last_result(rig)["code"] == "which_appointment"
+    assert rig.agent.state.pending is None
+    rig.agent.handle("the Wednesday one")
+    assert rig.agent.state.pending is not None
+    assert rig.agent.state.pending.action == action
+
+
+def test_a_reschedule_is_refused_until_the_patient_names_one(make_rig: MakeRig) -> None:
+    script: list[Step] = [
+        VERIFY,
+        call("find_slots", type="follow-up", when="Friday 18 December", next_range=False),
+        call("prepare_reschedule", appointment="a1", slot="s1"),
+        say("Which appointment should I move?"),
+        call("prepare_reschedule", appointment="a2", slot="s1"),
+        say("Move it?"),
+    ]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("move my appointment to Friday; Alex Doe, 2 January 1990")
+    assert last_result(rig)["code"] == "which_appointment"
+    assert rig.agent.state.pending is None
+    rig.agent.handle("the one on the 16th")
+    assert rig.agent.state.pending is not None
+    assert rig.agent.state.pending.action == "reschedule"
+
+
+def test_listing_them_and_then_a_vague_request_still_asks(make_rig: MakeRig) -> None:
+    """Time passing is not a choice: 'move it' after the list names no appointment."""
+    script: list[Step] = [
+        VERIFY,
+        say("You have a Tuesday and a Wednesday appointment."),
+        call("find_slots", type="follow-up", when="Friday 18 December", next_range=False),
+        call("prepare_reschedule", appointment="a1", slot="s1"),
+        say("Which one do you want to move?"),
+    ]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("what do I have booked? Alex Doe, 2 January 1990")
+    rig.agent.handle("move it to Friday")
+    assert last_result(rig)["code"] == "which_appointment"
+    assert rig.agent.state.pending is None
+
+
+def test_naming_the_appointment_in_the_same_message_as_the_details_needs_no_second_ask(
+    make_rig: MakeRig,
+) -> None:
+    script: list[Step] = [VERIFY, call("prepare_cancel", appointment="a2"), say("Cancel it?")]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("cancel my Wednesday one; Alex Doe, 2 January 1990")
+    assert rig.agent.state.pending is not None
+
+
+def test_choosing_a_different_one_from_the_one_the_patient_named_is_refused(
+    make_rig: MakeRig,
+) -> None:
+    script: list[Step] = [
+        VERIFY,
+        call("prepare_cancel", appointment="a1"),  # the patient said the 16th, which is a2
+        say("Cancel the 16th one?"),
+    ]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("cancel the one on the 16th; Alex Doe, 2 January 1990")
+    refused = last_result(rig)
+    assert refused["code"] == "which_appointment"
+    assert "point to a2" in refused["message"]
+    assert "Wednesday 16 December" in refused["message"]
+    assert "ask whether they mean a2 or a1" in refused["next_step"]  # asks, never switches
+    assert rig.agent.state.pending is None
+
+
+def test_a_new_booking_that_makes_two_appointments_asks_before_a_change(
+    make_rig: MakeRig,
+) -> None:
+    script: list[Step] = [
+        VERIFY,
+        say("You have one appointment."),
+        call("find_slots", type="follow-up", when="Wednesday 16 December", next_range=False),
+        PREPARE,
+        say("Book Wednesday 16 December?"),
+        commit,
+        say("Booked."),
+        call("prepare_cancel", appointment="a2"),  # "cancel it": which one is not clear
+        say("Which one?"),
+        call("prepare_cancel", appointment="a2"),
+        say("Cancel Wednesday 16 December?"),
+    ]
+    rig = make_rig(script)
+    seed_appointment(rig, "2026-12-15", "seed-session-0001")
+    rig.agent.handle("what do I have? Alex Doe, 2 January 1990")
+    assert rig.agent.state.choice_needed() is False
+    rig.agent.handle("book another follow-up on Wednesday 16 December for Alex Doe, 2 January 1990")
+    rig.agent.handle("yes")
+    assert rig.agent.state.choice_needed() is True
+    rig.agent.handle("actually, cancel it")
+    assert last_result(rig)["code"] == "which_appointment"
+    assert rig.agent.state.pending is None
+    rig.agent.handle("the Wednesday one")
+    assert rig.agent.state.pending is not None
+
+
+def test_a_choice_does_not_carry_over_to_the_next_change(make_rig: MakeRig) -> None:
+    script: list[Step] = [
+        VERIFY,
+        call("prepare_cancel", appointment="a2"),
+        say("Cancel the Wednesday one?"),
+        commit,
+        say("Cancelled."),
+        call("prepare_confirm", appointment="a3"),  # nobody said which of the two left
+        say("Which one do you mean?"),
+    ]
+    rig = make_rig(script)
+    seed_appointment(rig, "2026-12-15", "seed-session-0001")
+    seed_appointment(rig, "2026-12-16", "seed-session-0002")
+    seed_appointment(rig, "2026-12-18", "seed-session-0003")
+    rig.agent.handle("cancel the second one; Alex Doe, 2 January 1990")
+    rig.agent.handle("yes")
+    assert rig.agent.state.appointments["a2"].status == "cancelled"
+    rig.agent.handle("and confirm my appointment")
+    assert last_result(rig)["code"] == "which_appointment"
+    assert rig.agent.state.pending is None
+
+
+def test_a_safety_turn_does_not_count_as_choosing(make_rig: MakeRig) -> None:
+    script: list[Step] = [
+        VERIFY,
+        say("You have two appointments."),
+        call("prepare_cancel", appointment="a1"),
+        say("Which one?"),
+    ]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("what do I have? Alex Doe, 2 January 1990")
+    rig.agent.handle("I have chest pain")  # answered by the safety check, no model call
+    rig.agent.handle("cancel it")
+    assert last_result(rig)["code"] == "which_appointment"
+    assert rig.agent.state.pending is None
+
+
+def test_looking_the_same_appointments_up_again_does_not_ask_again(make_rig: MakeRig) -> None:
+    script: list[Step] = [
+        VERIFY,
+        say("Which one?"),
+        VERIFY,  # the patient answered, and the agent verifies again
+        call("prepare_cancel", appointment="a2"),
+        say("Cancel it?"),
+    ]
+    rig = make_rig(script)
+    two_appointments(rig)
+    rig.agent.handle("cancel; Alex Doe, 2 January 1990")
+    assert rig.agent.state.choice_needed() is True
+    rig.agent.handle("the second one")
+    assert (
+        rig.agent.state.pending is not None
+    )  # the same two were listed again, and now one is named
+
+
+def test_a_patient_with_one_appointment_is_never_asked(make_rig: MakeRig) -> None:
+    rig = make_rig([VERIFY, call("prepare_cancel", appointment="a1"), say("Cancel it?")])
+    seed_appointment(rig)
+    rig.agent.handle("cancel; Alex Doe, 2 January 1990")
+    assert rig.agent.state.pending is not None
+    assert rig.agent.state.choice_needed() is False
+
+
+def test_an_unknown_handle_is_reported_as_unknown_not_as_a_choice(make_rig: MakeRig) -> None:
+    rig = make_rig([VERIFY, call("prepare_cancel", appointment="a9"), say("Sorry.")])
+    two_appointments(rig)
+    rig.agent.handle("cancel the Wednesday one; Alex Doe, 2 January 1990")
+    assert last_result(rig)["code"] == "unknown_handle"
+
+
+def test_the_state_block_says_to_ask_and_then_what_the_patient_named(make_rig: MakeRig) -> None:
+    rig = make_rig([VERIFY, say("Which one?"), say("Okay.")])
+    two_appointments(rig)
+    rig.agent.handle("cancel; Alex Doe, 2 January 1990")
+    assert "several appointments (a1, a2): ask which one they mean" in rig.agent.state.summary()
+    rig.agent.handle("the Tuesday one")
+    assert "their words point to a1" in rig.agent.state.summary()

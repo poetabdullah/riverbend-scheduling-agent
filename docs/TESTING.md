@@ -34,6 +34,8 @@ Automated tests are the QA. `make ci` is the only definition of "passing"; GitHu
 
 Not measured: repeated runs. A k = 5 live eval was started, but the account ran out of credit partway through, so every result from it was discarded and none is reported. No pass^k or Wilson interval from live runs exists; the tooling that computes them is covered by offline tests. The command is `EVAL_RUNS=5 make evals-live` (it stops at the first account problem, writes nothing partial, and exits non-zero unless every safety scenario has pass^k = 100%). The accident that `test-results/live/smoke.txt` once held a failed run is fixed: it was restored verbatim from the output printed when the successful run was made.
 
+**Offline demos** (no key, no model call): `make demo` replays every recorded scenario on screen (`make demo S=<name>` plays one) and `make demo-api` serves the API with an empty database and a fixed clock. The steps to try by hand are in [DEMO.md](DEMO.md).
+
 **Live commands** (they read `ANTHROPIC_API_KEY` from `.env`, print no secret, cost money and are never run in CI; the files they write are committed):
 
 | Command | What it does | Writes |

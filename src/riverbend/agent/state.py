@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 
+from riverbend.agent.choice import resolve_choice
+
+MAX_PATIENT_MESSAGES = 20  # enough to find the message that named an appointment
 PENDING_TTL_MINUTES = 10  # never longer than the API's verification grant (15 by default)
 
 
@@ -23,6 +26,7 @@ class AppointmentRef:
     type_name: str
     description: str
     status: str
+    start: str  # ISO-8601 with offset in the hospital's zone; patient words are matched to it
     flag: str | None = None
 
 
@@ -72,7 +76,48 @@ class ConversationState:
     commit_allowed: bool = False
     last_query: SlotQuery | None = None
     flow: str | None = None
+    choice_listed_turn: int | None = None  # when several appointments were first listed (R-22)
+    choice_ids: frozenset[str] = frozenset()  # the active appointment ids that were listed
+    patient_words: list[tuple[int, str]] = field(default_factory=list)  # (turn, text), bounded
     notes: list[str] = field(default_factory=list)
+
+    def active_appointments(self) -> list[AppointmentRef]:
+        return [r for r in self.appointments.values() if r.status != "cancelled"]
+
+    def choice_needed(self) -> bool:
+        """The patient holds several active appointments, so a change must name one (R-22)."""
+        return len(self.active_appointments()) > 1
+
+    def note_patient_text(self, text: str) -> None:
+        self.patient_words.append((self.turn, text))
+        del self.patient_words[:-MAX_PATIENT_MESSAGES]
+
+    def spend_choice(self) -> None:
+        """A change has been made: what the patient said before it no longer names the next one."""
+        self.patient_words.clear()
+
+    def patient_choice(self) -> str | None:
+        """The appointment the patient's own words name: the newest message since they were
+        listed that points to exactly one. None if no message does."""
+        if not self.choice_needed():
+            return None
+        since = self.choice_listed_turn or 0
+        active = self.active_appointments()
+        for turn, text in reversed(self.patient_words):
+            if turn < since:
+                break
+            if (handle := resolve_choice(text, active)) is not None:
+                return handle
+        return None
+
+    def note_appointments(self) -> None:
+        """Call after appointments are verified or booked: a new set of several means the patient
+        must say which one they mean. Seeing the same set again does not ask again."""
+        ids = frozenset(r.id for r in self.active_appointments())
+        if len(ids) < 2:
+            self.choice_listed_turn, self.choice_ids = None, frozenset()
+        elif not ids <= self.choice_ids:
+            self.choice_listed_turn, self.choice_ids = self.turn, ids
 
     def appointment_handle(self, appointment_id: str) -> str:
         for ref in self.appointments.values():
@@ -95,6 +140,15 @@ class ConversationState:
             lines.append(f"Verified. Appointments: {known}.")
         else:
             lines.append("Not verified yet." if not self.verified else "Verified, no appointments.")
+        if self.choice_needed():
+            handles = ", ".join(r.handle for r in self.active_appointments())
+            chosen = self.patient_choice()
+            lines.append(
+                f"The patient has several appointments ({handles}); their words point to {chosen}."
+                if chosen
+                else f"The patient has several appointments ({handles}): ask which one they mean "
+                "before preparing a change."
+            )
         if self.slots:
             offered = "; ".join(f"{s.handle} {s.description}" for s in self.slots.values())
             lines.append(f"Slots offered: {offered}.")
