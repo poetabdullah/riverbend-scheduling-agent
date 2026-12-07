@@ -12,7 +12,15 @@ from typing import Any
 
 import pytest
 
-from riverbend.agent.model import ModelReply, Usage, call, say
+from riverbend.agent.model import (
+    ModelError,
+    ModelFailure,
+    ModelReply,
+    ScriptedModel,
+    Usage,
+    call,
+    say,
+)
 from tests.agent.conftest import SEED, Rig, pending_id, state_text, tool_results
 
 MakeRig = Callable[..., Rig]
@@ -290,3 +298,37 @@ def test_an_interrupted_read_back_cannot_be_committed_by_a_later_yes(make_rig: M
     rig.agent.handle("yes")
     assert rig.last_tool_result()["code"] == "commit_refused"
     rig.agent.interrupt()  # nothing pending: harmless
+
+
+# ----- model failures are surfaced, never swallowed -------------------------------------
+
+
+def failing_model(status: int = 400) -> ScriptedModel:
+    failure = ModelFailure(
+        "BadRequestError", status, "invalid_request_error", "bad schema", "req_9"
+    )
+
+    def boom(_: list[dict[str, Any]]) -> ModelReply:
+        raise ModelError("failed", failure)
+
+    return ScriptedModel([boom])
+
+
+def test_a_model_failure_is_recorded_and_logged_with_its_details(
+    make_rig: MakeRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.ERROR)
+    rig = make_rig([])
+    rig.agent.model = failing_model()
+    reply = rig.agent.handle("book me something, I'm Alex Doe born 1990-01-02")
+    assert "trouble" in reply
+    [failure] = rig.agent.model_errors
+    assert (failure.status, failure.error_type, failure.request_id) == (
+        400,
+        "invalid_request_error",
+        "req_9",
+    )
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "BadRequestError status=400 type=invalid_request_error request_id=req_9" in logged
+    assert "Alex" not in logged
+    assert "1990" not in logged

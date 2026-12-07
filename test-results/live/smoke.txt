@@ -1,0 +1,22 @@
+credentials: ANTHROPIC_API_KEY from .env: length 107, starts with sk-ant-, no stray characters
+model id: claude-sonnet-5-5
+
+turn 1
+  patient: Hi, I'd like to book a follow-up visit sometime next week in the afternoon.
+  agent:   Sorry, I'm having trouble right now. I can pass you to clinic staff if you'd like.
+  MODEL ERROR: AuthenticationError status=401 type=authentication_error request_id=req_011ChnTRumSnd96UF2eC9ELw: 401 invalid x-api-key (request_id: req_011ChnTRumSnd96UF2eC9ELw, path: /v1/messages, type: authentication_error)
+
+turn 2
+  patient: The first one works. It's for me: Jordan Smith, born 4 March 1985.
+  agent:   Sorry, I'm having trouble right now. I can pass you to clinic staff if you'd like.
+  MODEL ERROR: AuthenticationError status=401 type=authentication_error request_id=req_011ChnTRw9HNaJmaWkoepuDt: 401 invalid x-api-key (request_id: req_011ChnTRw9HNaJmaWkoepuDt, path: /v1/messages, type: authentication_error)
+
+turn 3
+  patient: Yes, that's right.
+  agent:   Sorry, I'm having trouble right now. I can pass you to clinic staff if you'd like.
+  MODEL ERROR: AuthenticationError status=401 type=authentication_error request_id=req_011ChnTRxMTcHmyQRrDdrCoz: 401 invalid x-api-key (request_id: req_011ChnTRxMTcHmyQRrDdrCoz, path: /v1/messages, type: authentication_error)
+
+events: []
+stored appointments: []
+totals over 0 calls: output=0 cache_read=0 of 0 prompt tokens (0%) latency=0.00s
+RESULT: FAILURE (no completed booking)

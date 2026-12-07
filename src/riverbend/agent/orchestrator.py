@@ -20,8 +20,9 @@ from riverbend.agent.events import (
     SAFETY_TRIGGER,
     VOICE_STYLE,
     EventLog,
+    audit_log,
 )
-from riverbend.agent.model import Model, ModelError, Usage
+from riverbend.agent.model import Model, ModelError, ModelFailure, Usage
 from riverbend.agent.safety import check_safety, safety_message
 from riverbend.agent.state import ConversationState
 from riverbend.agent.tools import ToolBox, ToolResult, ToolTrace, tool_definitions
@@ -63,6 +64,7 @@ class Agent:
     system_prompt: str
     events: EventLog = field(default_factory=EventLog)
     stats: list[ModelCallStats] = field(default_factory=list)
+    model_errors: list[ModelFailure] = field(default_factory=list)
     state: ConversationState = field(init=False)
     _history: list[list[dict[str, Any]]] = field(default_factory=list, init=False)
     _tools: list[dict[str, Any]] = field(default_factory=list, init=False)
@@ -148,7 +150,9 @@ class Agent:
             allow_tools = calls_made < MAX_TOOL_CALLS_PER_TURN
             try:
                 reply = self._ask(turn, allow_tools)
-            except ModelError:
+            except ModelError as error:
+                self.model_errors.append(error.failure)
+                audit_log.error("model call failed: %s", error.failure.describe())
                 self._history.append(turn)
                 return APOLOGY
             if not reply.tool_calls:

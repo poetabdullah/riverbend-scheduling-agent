@@ -18,6 +18,7 @@ from riverbend.agent.model import (
     ToolCall,
     Usage,
     call,
+    failure_from,
     say,
 )
 from riverbend.cli import model_name
@@ -123,3 +124,42 @@ def test_scripted_helpers_build_replies() -> None:
     assert model.complete(system="s", tools=[], messages=[], allow_tools=True).text == "0"
     with pytest.raises(AssertionError, match="ran out"):
         model.complete(system="s", tools=[], messages=[], allow_tools=True)
+
+
+def api_error(status: int = 400) -> anthropic.APIStatusError:
+    response = httpx2.Response(
+        status,
+        request=httpx2.Request("POST", "https://example.invalid/v1/messages"),
+        headers={"request-id": "req_test_123"},
+    )
+    body = {"type": "error", "error": {"type": "invalid_request_error", "message": "bad schema"}}
+    return anthropic.BadRequestError("bad schema", response=response, body=body)
+
+
+def test_a_failed_call_carries_class_status_type_message_and_request_id() -> None:
+    failing = model_with(FakeMessages(error=api_error()))
+    with pytest.raises(ModelError) as caught:
+        failing.complete(system="s", tools=TOOLS, messages=[], allow_tools=True)
+    failure = caught.value.failure
+    assert (failure.error_class, failure.status, failure.error_type) == (
+        "BadRequestError",
+        400,
+        "invalid_request_error",
+    )
+    assert failure.message == "bad schema"
+    assert failure.request_id == "req_test_123"
+    assert failure.describe() == (
+        "BadRequestError status=400 type=invalid_request_error request_id=req_test_123: bad schema"
+    )
+    assert "req_test_123" in str(caught.value)
+
+
+def test_a_connection_failure_has_no_status() -> None:
+    down = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://example.invalid"))
+    failure = failure_from(down)
+    assert (failure.error_class, failure.status, failure.error_type) == (
+        "APIConnectionError",
+        None,
+        None,
+    )
+    assert ModelError("plain").failure.error_class == "ModelError"

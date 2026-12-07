@@ -10,7 +10,15 @@ import anthropic
 import live_smoke
 import pytest
 
-from riverbend.agent.model import ModelReply, ScriptedModel, Usage, call, say
+from riverbend.agent.model import (
+    ModelError,
+    ModelFailure,
+    ModelReply,
+    ScriptedModel,
+    Usage,
+    call,
+    say,
+)
 from riverbend.clock import FixedClock
 from riverbend.config import EnvReport
 from tests.agent.conftest import pending_id
@@ -83,3 +91,22 @@ def test_main_explains_missing_credentials_and_exits_2(
     monkeypatch.setattr(live_smoke, "load_env", lambda _path: missing)
     assert live_smoke.main() == 2
     assert "no .env file found" in capsys.readouterr().out
+
+
+def test_a_failing_model_call_is_printed_with_its_details(tmp_path: Path) -> None:
+    failure = ModelFailure("BadRequestError", 400, "invalid_request_error", "bad schema", "req_9")
+
+    def boom(_: list[dict[str, Any]]) -> ModelReply:
+        raise ModelError("failed", failure)
+
+    lines: list[str] = []
+    booked = live_smoke.run_smoke(
+        ScriptedModel([boom, boom, boom]), "m", MONDAY, SEED, tmp_path, lines.append
+    )
+    assert booked is False
+    errors = [line for line in lines if "MODEL ERROR" in line]
+    assert len(errors) == 3
+    assert (
+        "BadRequestError status=400 type=invalid_request_error request_id=req_9: bad schema"
+        in errors[0]
+    )

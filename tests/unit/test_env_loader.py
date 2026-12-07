@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from riverbend import cli
-from riverbend.config import EnvReport, has_credentials, load_env
+from riverbend.config import EnvReport, describe_credentials, has_credentials, load_env
 from riverbend.evals import __main__ as evals_cli
 
 SECRET = "sk-ant-test-0123456789abcdef"  # pragma: allowlist secret - a fake test value
@@ -122,3 +122,40 @@ def test_the_eval_commands_build_a_model_from_the_same_loader(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     with pytest.raises(SystemExit, match=r"no \.env file found"):
         evals_cli._model(tmp_path / "empty")
+
+
+def test_the_credential_shape_is_described_without_its_value(tmp_path: Path) -> None:
+    environ: dict[str, str] = {}
+    report = load_env(write_env(tmp_path, f"ANTHROPIC_API_KEY={SECRET}\n"), environ)
+    text = describe_credentials(report, environ)
+    assert text == (
+        f"ANTHROPIC_API_KEY from .env: length {len(SECRET)}, "
+        "starts with sk-ant-, no stray characters"
+    )
+    assert SECRET not in text
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (f" {SECRET}", "leading or trailing whitespace"),
+        (f"{SECRET}\r", "leading or trailing whitespace"),
+        (f"{SECRET[:10]} {SECRET[10:]}", "whitespace inside"),
+        (f'"{SECRET}"', "a quote character"),
+        (f"{SECRET}\u2019", "non-ASCII characters"),
+        ("not-a-real-key", "does NOT start with sk-ant-"),
+    ],
+)
+def test_stray_characters_in_a_credential_are_named(value: str, expected: str) -> None:
+    environ = {"ANTHROPIC_API_KEY": value}
+    report = EnvReport(None, False, (), (), (), True)
+    text = describe_credentials(report, environ)
+    assert expected in text
+    assert "from the environment" in text
+    assert value.strip() not in text
+
+
+def test_no_credential_variable_is_reported() -> None:
+    assert describe_credentials(EnvReport(None, False, (), (), (), False), {}) == (
+        "no credential variable is set"
+    )
