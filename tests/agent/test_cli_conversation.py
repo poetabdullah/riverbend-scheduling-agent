@@ -8,15 +8,17 @@ import pytest
 
 from riverbend import cli
 from riverbend.agent.model import ScriptedModel, call, say
+from riverbend.config import EnvReport
 from tests.agent.conftest import Rig
 
 MakeRig = Callable[..., Rig]
+NO_ENV = EnvReport(None, False, (), (), (), False)
 
 
 def test_a_scripted_conversation_runs_through_the_cli(
     make_rig: MakeRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "load_dotenv", lambda: False)
+    monkeypatch.setattr(cli, "load_env", lambda: NO_ENV)
     rig = make_rig([])
     model = ScriptedModel(
         [call("get_clinic_info", topic="phone"), say("The clinic phone is on file.")]
@@ -42,7 +44,7 @@ def test_a_scripted_conversation_runs_through_the_cli(
 def test_end_of_input_ends_the_conversation(
     make_rig: MakeRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "load_dotenv", lambda: False)
+    monkeypatch.setattr(cli, "load_env", lambda: NO_ENV)
     rig = make_rig([])
 
     def eof(_prompt: str) -> str:

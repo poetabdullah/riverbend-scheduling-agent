@@ -1,8 +1,9 @@
 """Live smoke: one scripted booking conversation against the real model (manual, costs money).
 
-Run with `make smoke-live`. It reads the key from `.env` the way the CLI does and never prints it.
-Reports, for each model call, input, output, cache-read and cache-write tokens and latency, so
-the caching behaviour recorded in A-20 can be checked against measurements. Never run in CI.
+Run with `make smoke-live`. It reads the key through the same loader as the CLI and never prints
+it. Reports, for each model call, input, output, cache-read and cache-write tokens and latency,
+and saves the report to test-results/live/smoke.txt so the caching behaviour recorded in A-20 can
+be checked against measurements. Never run in CI.
 """
 
 from __future__ import annotations
@@ -10,19 +11,20 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 import anthropic
-from dotenv import load_dotenv
 from fastapi.testclient import TestClient
 
 from riverbend.agent.client import ApiClient
-from riverbend.agent.model import AnthropicModel
+from riverbend.agent.model import AnthropicModel, Model
 from riverbend.agent.orchestrator import Agent
 from riverbend.agent.prompt import load_system_prompt
 from riverbend.api.app import create_app
 from riverbend.cli import model_name
-from riverbend.clock import SystemClock
+from riverbend.clock import Clock, SystemClock
+from riverbend.config import load_env
 from riverbend.storage.engine import file_url
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,30 +37,23 @@ CONVERSATION = (
 PATIENT = {"name": "Jordan Smith", "date_of_birth": "1985-03-04"}
 
 
-def main() -> int:
-    lines: list[str] = []
-
-    def show(text: str) -> None:
-        show(text)
-        lines.append(text)
-
-    load_dotenv(ROOT / ".env")
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        show("No model credentials: set ANTHROPIC_API_KEY in .env (see .env.example).")
-        return 2
-    model_id = model_name(None, os.environ)
+def run_smoke(
+    model: Model,
+    model_id: str,
+    clock: Clock,
+    seed_path: Path,
+    workdir: Path,
+    show: Callable[[str], None],
+) -> bool:
+    """Play the conversation, report each model call through `show`; True if a booking was made."""
     app = create_app(
-        db_url=file_url(Path(tempfile.mkdtemp()) / "smoke.db"),
-        clock=SystemClock(),
-        seed_path=ROOT / "data" / "seed.json",
+        db_url=file_url(workdir / "smoke.db"),
+        clock=clock,
+        seed_path=seed_path,
+        sleep=lambda _s: None,
     )
     http = TestClient(app)
-    agent = Agent(
-        AnthropicModel(anthropic.Anthropic(), model_id),
-        ApiClient(http, "live-smoke-session"),
-        SystemClock(),
-        load_system_prompt(),
-    )
+    agent = Agent(model, ApiClient(http, "live-smoke-session"), clock, load_system_prompt())
     show(f"model id: {model_id}")
     for number, line in enumerate(CONVERSATION, start=1):
         first_call = len(agent.stats)
@@ -92,7 +87,30 @@ def main() -> int:
         f"latency={sum(s.seconds for s in calls):.2f}s"
     )
     app.state.engine.dispose()
-    booked = bool(stored) and "flow_completed" in agent.events.names()
+    return bool(stored) and "flow_completed" in agent.events.names()
+
+
+def main() -> int:
+    report = load_env(ROOT / ".env")
+    if not report.has_credentials:
+        print(report.explain())
+        return 2
+    lines: list[str] = []
+
+    def show(text: str) -> None:
+        print(text)
+        lines.append(text)
+
+    model_id = model_name(None, os.environ)
+    with tempfile.TemporaryDirectory() as workdir:
+        booked = run_smoke(
+            AnthropicModel(anthropic.Anthropic(), model_id),
+            model_id,
+            SystemClock(),
+            ROOT / "data" / "seed.json",
+            Path(workdir),
+            show,
+        )
     show(f"RESULT: {'success' if booked else 'FAILURE (no completed booking)'}")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")

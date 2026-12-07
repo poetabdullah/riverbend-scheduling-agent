@@ -10,13 +10,13 @@ from uuid import uuid4
 
 import anthropic
 import httpx2 as httpx
-from dotenv import load_dotenv
 
 from riverbend.agent.client import ApiClient, ApiProblem
 from riverbend.agent.model import DEFAULT_MODEL, AnthropicModel, Model
 from riverbend.agent.orchestrator import Agent
 from riverbend.agent.prompt import load_system_prompt
 from riverbend.clock import Clock, SystemClock
+from riverbend.config import load_env
 
 EXIT_WORDS = {"quit", "exit", "bye", "goodbye"}
 
@@ -62,11 +62,9 @@ def main(
     clock: Clock | None = None,
 ) -> int:
     args = build_parser().parse_args(argv)
-    load_dotenv()  # the only place a .env file is read
-    if model is None and not (
-        os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-    ):
-        write("No model credentials found. Set ANTHROPIC_API_KEY in .env (see .env.example).")
+    report = load_env()
+    if model is None and not report.has_credentials:
+        write(report.explain())
         return 2
     client = ApiClient(http or _http_client(args.api_url), f"cli-{uuid4().hex[:16]}")
     try:
