@@ -9,6 +9,8 @@ from riverbend.domain.config import Settings
 
 DEFAULT_DB_PATH = Path("data/riverbend.db")
 DEFAULT_SEED_PATH = Path("data/seed.json")
+# The copy the wheel carries (see pyproject.toml); absent in a source checkout.
+PACKAGED_SEED_PATH = Path(__file__).resolve().parents[1] / "data" / "seed.json"
 
 _INT_SETTINGS = {
     "SLOT_CAPACITY": "slot_capacity",
@@ -32,4 +34,11 @@ def db_path_from_env(environ: Mapping[str, str]) -> Path:
 
 
 def seed_path_from_env(environ: Mapping[str, str]) -> Path:
-    return Path(environ.get("RIVERBEND_SEED_PATH", str(DEFAULT_SEED_PATH)))
+    """RIVERBEND_SEED_PATH, else data/seed.json in the working directory (a clone), else the copy
+    packaged in the wheel. If none exists the default is returned, so the error names it."""
+    if "RIVERBEND_SEED_PATH" in environ:
+        return Path(environ["RIVERBEND_SEED_PATH"])
+    for candidate in (DEFAULT_SEED_PATH, PACKAGED_SEED_PATH):
+        if candidate.is_file():
+            return candidate
+    return DEFAULT_SEED_PATH

@@ -15,6 +15,7 @@ from riverbend.agent.client import ApiClient, ApiProblem
 from riverbend.agent.model import DEFAULT_MODEL, AnthropicModel, Model
 from riverbend.agent.orchestrator import Agent
 from riverbend.agent.prompt import load_system_prompt
+from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES
 from riverbend.clock import Clock, SystemClock
 from riverbend.config import load_env
 
@@ -49,6 +50,16 @@ def model_name(argument: str | None, environ: Mapping[str, str]) -> str:
     return argument or environ.get("RIVERBEND_MODEL") or DEFAULT_MODEL
 
 
+def pending_ttl_minutes(environ: Mapping[str, str]) -> int:
+    """How long a prepared change waits for the patient's yes (PENDING_TTL_MINUTES, R-31)."""
+    raw = environ.get("PENDING_TTL_MINUTES", "").strip()
+    if not raw:
+        return DEFAULT_PENDING_TTL_MINUTES
+    if not raw.isdigit() or int(raw) < 1:
+        raise ValueError("PENDING_TTL_MINUTES must be a whole number of minutes, at least 1")
+    return int(raw)
+
+
 def _anthropic_model(name: str | None) -> Model:
     return AnthropicModel(anthropic.Anthropic(), model_name(name, os.environ))
 
@@ -67,6 +78,11 @@ def main(
     if model is None and not report.has_credentials:
         write(report.explain())
         return 2
+    try:
+        ttl = pending_ttl_minutes(os.environ)
+    except ValueError as problem:
+        write(str(problem))
+        return 2
     client = ApiClient(http or _http_client(args.api_url), f"cli-{secrets.token_urlsafe(16)}")
     try:
         agent = Agent(
@@ -74,6 +90,7 @@ def main(
             client,
             clock or SystemClock(),
             load_system_prompt(),
+            pending_ttl_minutes=ttl,
         )
         name = client.clinic_info()["name"]
         write(f"Hello, this is the {name} scheduling assistant. How can I help?")

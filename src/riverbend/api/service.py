@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from uuid import UUID, uuid4
@@ -42,6 +42,7 @@ from riverbend.domain.verification import (
     new_handoff_reference,
     normalise_code,
     require_match,
+    session_fingerprint,
 )
 from riverbend.storage.repository import Store, StoredResponse, UnitOfWork
 
@@ -74,7 +75,7 @@ class Service:
     clock: Clock
     grants: GrantStore
     attempts: AttemptTracker
-    sleep: Callable[[float], None]
+    sleep: Callable[[float], Awaitable[None]]
     # Where codes and references come from. Production keeps the CSPRNG; the offline replays hand
     # out the values a recording quoted, so a tool result and the reply that repeats it agree.
     code_source: Callable[[], str] = new_confirmation_code
@@ -146,17 +147,26 @@ class Service:
 
     # ----- verification ---------------------------------------------------
 
-    def lookup(self, session_id: str, request: LookupIn) -> LookupOut:
-        """Verify by code or by name plus date of birth, and issue a grant (R-32 to R-38)."""
+    # A lookup is three steps so that the delay under attack never holds a worker thread: reserve
+    # the attempt and learn the delay (quick, in memory), wait for it without blocking a thread
+    # (the route awaits `sleep`), then do the database work (a worker thread). R-37, R-107.
+
+    def begin_lookup(self, session_id: str) -> float:
+        """Reserve an attempt, or refuse if the session is used up; return how long to hold it."""
         try:
             self.attempts.begin_attempt(session_id)
         except DomainError as error:
             raise from_domain(error) from error
+        return self.attempts.delay_seconds(verified=self.grants.has_verified_grant(session_id))
+
+    def abandon_lookup(self, session_id: str) -> None:
+        """Give back a reserved attempt that never ran (the caller went away while it waited)."""
+        self.attempts.end_attempt(session_id, failed=False)
+
+    def finish_lookup(self, session_id: str, request: LookupIn) -> LookupOut:
+        """Verify by code or by name plus date of birth, and issue a grant (R-32 to R-38)."""
         failed = False
         try:
-            self.sleep(
-                self.attempts.delay_seconds(verified=self.grants.has_verified_grant(session_id))
-            )
             return self._match(session_id, request)
         except ApiError:
             failed = True  # the one ApiError here is the identical not-found answer
@@ -179,9 +189,16 @@ class Service:
                 found = require_match(matches)
             except DomainError:
                 raise not_found() from None
-            grant = self.grants.issue(session_id, frozenset(a.id for a in found), verified=True)
+            # Only proof that came from outside the session earns the exemption from slowing: a
+            # caller who books a throwaway slot and looks it up has proved nothing. (Session ids
+            # are chosen by the client, so a caller with two ids can still earn it; production
+            # would key on the client's address or device, A-02.)
+            earned = any(uow.booked_by(a.id) != session_id for a in found)
+            grant = self.grants.issue(session_id, frozenset(a.id for a in found), verified=earned)
             views = [self._view(uow, a) for a in found]
-        return LookupOut(appointments=views, grant_expires_at=grant.expires_at)
+        return LookupOut(
+            appointments=views, grant_expires_at=grant.expires_at.astimezone(self.config.zone)
+        )
 
     def get(self, session_id: str, appointment_id: UUID) -> AppointmentOut:
         self._require_grant(session_id, appointment_id)
@@ -249,7 +266,7 @@ class Service:
     def handoff(self, session_id: str, reason: str) -> HandoffOut:
         reference = self.reference_source()
         with self.store.begin(write=True) as uow:
-            uow.add_handoff(reference, session_id, reason, self.clock.now())
+            uow.add_handoff(reference, session_fingerprint(session_id), reason, self.clock.now())
         return HandoffOut(
             reference=reference,
             phone=self.config.phone,

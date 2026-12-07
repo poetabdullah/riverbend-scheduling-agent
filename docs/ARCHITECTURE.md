@@ -10,7 +10,7 @@ Dependency direction is one way: interfaces (CLI now, voice later) call the agen
       |
  agent core             orchestrator: model loop, safety, affirmation gate, state, audit log
       |
- API client (httpx)     typed calls, session header, error mapping
+ API client (httpx2)    typed calls, session header, error mapping
       |  HTTP: in-process by default, or --api-url
  mock API (FastAPI)     routes -> service -> one write transaction per change
       |
@@ -20,7 +20,7 @@ Dependency direction is one way: interfaces (CLI now, voice later) call the agen
 ```
 
 ## How the agent calls the API
-The agent core talks to the API only through `ApiClient`, which wraps an `httpx.Client`. By default the CLI mounts the FastAPI app in-process (Starlette's `TestClient`, an `httpx.Client` that needs no server); `--api-url` points the same client at a running `make run-api`. Tests use the in-process client too. The agent loop is synchronous: one conversation, one request at a time. A voice server would run one agent per call (Part 2).
+The agent core talks to the API only through `ApiClient`, which wraps an `httpx2.Client`. By default the CLI mounts the FastAPI app in-process (Starlette's `TestClient`, an `httpx2.Client` that needs no server); `--api-url` points the same client at a running `make run-api`. Tests use the in-process client too. The agent loop is synchronous: one conversation, one request at a time. A voice server would run one agent per call (Part 2).
 
 ## Tool-calling design (written before the code)
 The model proposes; code disposes. Tools are intent-level (ten of them), each with a strict JSON schema, enums where a value set exists, and no free text where an enum works.
@@ -77,7 +77,7 @@ The system prompt is a versioned file (`src/riverbend/prompts/system_v1.md`) wit
 
 | Risk | Control | Test exercising it | Requirements |
 |---|---|---|---|
-| Wrong booking, cancellation or reschedule | Prepare then commit for all four actions; the commit is refused in code unless a pending prepare exists, its id matches, and the first reply after it is a clear yes (`is_explicit_affirmation`); the API re-checks everything at commit | `agent/test_agent_flows.py`, `agent/test_agent_guarantees.py`, `unit/test_affirmation.py`, `regression/`, recorded scenarios | R-28, R-31, R-97, R-106 |
+| Wrong booking, cancellation or reschedule | Prepare then commit for all four actions; the commit is refused in code unless a pending prepare exists, its id matches, and the first reply after it is a clear yes (`is_explicit_affirmation`); the API re-checks everything at commit. Code enforces the yes and the payload hash; that the read-back was shown is a system-prompt rule checked by evals, not enforced at runtime (A-04) | `agent/test_agent_flows.py`, `agent/test_agent_guarantees.py`, `unit/test_affirmation.py`, `regression/`, recorded scenarios | R-28, R-31, R-97, R-106 |
 | Double-booking or an invalid time | One write transaction (`BEGIN IMMEDIATE`) for the capacity check and the insert; one shared slot gate for availability and booking | `contract/test_storage.py` (concurrent writers), `unit/test_scheduling.py`, `property/` | R-13 to R-16, R-111 |
 | Privacy leak or enumeration | Identical not-found, wrong-details and no-grant answers; id grants scoped to a session; no date of birth or full code in responses after booking; name, date of birth and code never logged together; per-session and global attempt limits, never a record lockout | `contract/test_api_behaviour.py`, `contract/test_api_rules.py`, `agent/test_agent_guarantees.py` | R-37, R-38, R-55, R-107, R-108, R-120 |
 | Hallucinated slot or fact | Slots and appointments reach the model only as handles returned by tools; facts come from tool results; an unknown handle is an error | `agent/test_agent_flows.py`, recorded scenarios | R-12, R-44, R-47, R-134 |

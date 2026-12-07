@@ -73,7 +73,7 @@ def reply_from_dict(data: dict[str, Any]) -> ModelReply:
 @dataclass(frozen=True)
 class Cassette:
     scenario: str
-    source: str  # "recorded": a real model run
+    source: str  # "recorded": a real model run; "no model call": the safety layer answered
     model: str
     patient_turns: tuple[str, ...]
     replies: tuple[ModelReply, ...]

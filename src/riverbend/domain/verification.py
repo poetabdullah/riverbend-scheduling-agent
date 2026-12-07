@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import math
 import secrets
@@ -35,6 +36,12 @@ HANDOFF_REFERENCE_LENGTH = 6
 def new_handoff_reference(choice: Callable[[str], str] = secrets.choice) -> str:
     """A reference the patient can quote to staff, for example HO-4KQ7ZM."""
     return f"HO-{new_confirmation_code(choice)[:HANDOFF_REFERENCE_LENGTH]}"
+
+
+def session_fingerprint(session_id: str) -> str:
+    """What may appear in logs and stored handoffs instead of the session id itself. The id acts
+    as a bearer secret (it keys grants and limits), so it is never written out whole."""
+    return "s-" + hashlib.sha256(session_id.encode()).hexdigest()[:12]
 
 
 def normalise_code(code: str) -> str:

@@ -1,9 +1,10 @@
 """Which appointment the patient chose is read from their own words, never assumed (R-22)."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 from riverbend.agent.state import MAX_PATIENT_MESSAGES, AppointmentRef, ConversationState
 
+NOW = datetime(2026, 12, 7, 14, 0, tzinfo=UTC)
 TUESDAY = "2026-12-15T09:00:00-07:00"
 WEDNESDAY = "2026-12-16T10:00:00-07:00"
 
@@ -108,10 +109,10 @@ def test_only_the_most_recent_messages_are_kept() -> None:
 
 def test_the_summary_tells_the_model_to_ask_and_then_what_the_patient_chose() -> None:
     state = two()
-    assert "several appointments (a1, a2): ask which one they mean" in state.summary()
+    assert "several appointments (a1, a2): ask which one they mean" in state.summary(NOW)
     says(state, "the wednesday one")
-    assert "their words point to a2" in state.summary()
-    assert "ask which one" not in state.summary()
+    assert "their words point to a2" in state.summary(NOW)
+    assert "ask which one" not in state.summary(NOW)
 
 
 def test_a_choice_is_spent_when_the_change_is_made() -> None:

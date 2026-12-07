@@ -77,9 +77,13 @@ def make_api(clinic: ClinicConfig) -> Iterator[Callable[..., Api]]:
     def build(settings: Settings | None = None, db_url: str = MEMORY_URL, seed: Path = SEED) -> Api:
         clock = MutableClock(START_OF_WEEK)
         sleeps: list[float] = []
+
+        async def record_sleep(seconds: float) -> None:
+            sleeps.append(seconds)
+
         app = create_app(
             db_url=db_url, clock=clock, settings=settings or Settings(), seed_path=seed,
-            sleep=sleeps.append,
+            sleep=record_sleep,
         )  # fmt: skip
         api = Api(TestClient(app), app, clock, clinic, sleeps)
         built.append(api)

@@ -15,3 +15,6 @@ htmlcov/
 .dmypy.json
 data/*.db
 data/*.db-*
+
+# mutmut's working copy and results (make mutation); the summary in test-results/ is what is kept
+mutants/

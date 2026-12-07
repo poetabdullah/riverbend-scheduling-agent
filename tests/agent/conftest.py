@@ -25,6 +25,10 @@ SEED = Path(__file__).resolve().parents[2] / "data" / "seed.json"
 MONDAY_7AM = datetime.fromisoformat("2026-12-07T14:00:00+00:00")  # Monday 7 December, 07:00 local
 
 
+async def no_sleep(_seconds: float) -> None:
+    """The API's verification delay, skipped: tests run on a controllable clock."""
+
+
 class MutableClock:
     def __init__(self, instant: datetime) -> None:
         self.instant = instant
@@ -92,6 +96,7 @@ def make_rig() -> Iterator[Callable[..., Rig]]:
         settings: Settings | None = None,
         session: str = "agent-session-0001",
         seed: Path = SEED,
+        pending_ttl_minutes: int = 10,
     ) -> Rig:
         clock = MutableClock(MONDAY_7AM)
         app = create_app(
@@ -99,13 +104,15 @@ def make_rig() -> Iterator[Callable[..., Rig]]:
             clock=clock,
             settings=settings or Settings(),
             seed_path=seed,
-            sleep=lambda _s: None,
+            sleep=no_sleep,
         )
         built.append(app)
         http = TestClient(app)
         client = ApiClient(http, session)
         model = ScriptedModel(list(script))
-        agent = Agent(model, client, clock, load_system_prompt())
+        agent = Agent(
+            model, client, clock, load_system_prompt(), pending_ttl_minutes=pending_ttl_minutes
+        )
         return Rig(agent, model, clock, http, client)
 
     yield build

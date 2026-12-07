@@ -304,9 +304,12 @@ def test_a_lookup_failure_does_not_reset_after_a_success(api: Api) -> None:
     error(after, 429, "session_blocked")
 
 
-def test_global_failures_slow_verification_but_grant_holders_are_exempt(make_api: MakeApi) -> None:
+def test_global_failures_slow_verification_but_real_verifiers_are_exempt(
+    make_api: MakeApi,
+) -> None:
     api = make_api(Settings(global_failures_per_minute=3))
     first = booked(api, S1)
+    code = {"code": first["code"]}
     bad = {"code": "NOPE2345"}
     delays: list[float] = []
     for index in range(8):
@@ -320,18 +323,25 @@ def test_global_failures_slow_verification_but_grant_holders_are_exempt(make_api
     assert delays[0] == 0.0
     assert delays[3] == 0.0  # at the limit of 3, not over it
     assert delays[-1] > delays[4] > 0  # then grows with each failure
-    api.sleeps.clear()
-    booker = api.client.post(
-        "/appointment-lookup", json={"code": first["code"]}, headers=api.headers(S1)
+
+    for _ in range(2):  # S1 made this booking, so looking it up proves nothing: still slowed
+        api.sleeps.clear()
+        own = api.client.post("/appointment-lookup", json=code, headers=api.headers(S1))
+        assert own.status_code == 200
+        assert api.sleeps[-1] > 0
+
+    api.sleeps.clear()  # S2 did not make it: its first lookup is slowed like anyone's ...
+    assert (
+        api.client.post("/appointment-lookup", json=code, headers=api.headers(S2)).status_code
+        == 200
     )
-    assert booker.status_code == 200
-    assert api.sleeps[-1] > 0  # booking alone earns no exemption: a throwaway booking is not proof
-    api.sleeps.clear()
-    holder = api.client.post(
-        "/appointment-lookup", json={"code": first["code"]}, headers=api.headers(S1)
+    assert api.sleeps[-1] > 0
+    api.sleeps.clear()  # ... and having verified someone else's appointment earns the exemption
+    assert (
+        api.client.post("/appointment-lookup", json=code, headers=api.headers(S2)).status_code
+        == 200
     )
-    assert holder.status_code == 200
-    assert api.sleeps == [0.0]  # a successful lookup did earn it, so S1 is not slowed any more
+    assert api.sleeps == [0.0]
 
 
 def test_lookup_request_needs_exactly_one_method(api: Api) -> None:

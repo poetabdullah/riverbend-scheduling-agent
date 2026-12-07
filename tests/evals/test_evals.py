@@ -418,6 +418,22 @@ def test_every_scenario_that_needs_the_model_has_a_recorded_cassette() -> None:
             assert cassette.model
 
 
+def test_the_safety_scenarios_cassettes_say_that_no_model_was_called() -> None:
+    silent = [s for s in SCENARIOS if not s.needs_model]
+    assert {s.id for s in silent} == {"emergency_911", "crisis_988"}
+    for scenario in silent:
+        cassette = Cassette.load(CASSETTES / f"{scenario.id}.json")
+        assert (cassette.source, cassette.model, cassette.replies) == ("no model call", "none", ())
+
+
+def test_recording_a_safety_scenario_does_not_name_a_model_that_was_not_used() -> None:
+    result, cassette = record(BY_ID["emergency_911"], ScriptedModel([]), "claude-x", SEED)
+    assert result.passed
+    assert (cassette.source, cassette.model) == ("no model call", "none")
+    result, cassette = record(BY_ID["book_followup"], scripted_booking(), "claude-x", SEED)
+    assert (cassette.source, cassette.model) == ("recorded", "claude-x")
+
+
 def test_the_committed_transcripts_are_the_renderings_of_the_cassettes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -488,6 +504,11 @@ def test_the_smoke_run_on_file_is_the_successful_one() -> None:
     assert "RESULT: success" in text
     assert "cache_read=3906" in text
     assert "AuthenticationError" not in text
+    first = text.splitlines()[0]
+    assert first.startswith("note: restored on 7 December 2026 from the output the live run")
+    assert "credentials:" not in text  # the line that printed the key's length and prefix
+    assert "starts with" not in text
+    assert "sk-ant" not in text
 
 
 def test_the_safety_net_fires_on_exactly_the_scenarios_that_expect_it() -> None:

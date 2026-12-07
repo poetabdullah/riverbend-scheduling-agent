@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
 import weakref
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, time
 from pathlib import Path
-from time import sleep as real_sleep
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from riverbend.clock import Clock, SystemClock
@@ -69,7 +70,7 @@ def build_service(
     clock: Clock,
     settings: Settings,
     seed_path: Path,
-    sleep: Callable[[float], None],
+    sleep: Callable[[float], Awaitable[None]],
     code_source: Callable[[], str] = new_confirmation_code,
     reference_source: Callable[[], str] = new_handoff_reference,
 ) -> Service:
@@ -100,7 +101,7 @@ def _build_app(  # noqa: C901 - one function registering the documented routes
     clock: Clock | None = None,
     settings: Settings | None = None,
     seed_path: Path | None = None,
-    sleep: Callable[[float], None] = real_sleep,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     code_source: Callable[[], str] = new_confirmation_code,
     reference_source: Callable[[], str] = new_handoff_reference,
 ) -> FastAPI:
@@ -197,8 +198,14 @@ def _build_app(  # noqa: C901 - one function registering the documented routes
         return service.book(session, body, dry_run=dry_run, key=key)
 
     @app.post("/appointment-lookup", response_model=LookupOut, responses=ERRORS)
-    def lookup(body: LookupIn, session: Session) -> LookupOut:
-        return service.lookup(session, body)
+    async def lookup(body: LookupIn, session: Session) -> LookupOut:
+        wait = service.begin_lookup(session)
+        try:
+            await service.sleep(wait)  # a delay under attack holds no worker thread
+        except BaseException:  # the caller went away: hand the reserved attempt back
+            service.abandon_lookup(session)
+            raise
+        return await run_in_threadpool(service.finish_lookup, session, body)
 
     @app.get("/appointments/{appointment_id}", response_model=AppointmentOut, responses=ERRORS)
     def get_appointment(appointment_id: UUID, session: Session) -> AppointmentOut:
@@ -256,7 +263,7 @@ def create_app(
     clock: Clock | None = None,
     settings: Settings | None = None,
     seed_path: Path | None = None,
-    sleep: Callable[[float], None] = real_sleep,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     code_source: Callable[[], str] = new_confirmation_code,
     reference_source: Callable[[], str] = new_handoff_reference,
 ) -> FastAPI:

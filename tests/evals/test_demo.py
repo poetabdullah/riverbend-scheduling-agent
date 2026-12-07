@@ -325,7 +325,9 @@ def test_every_step_of_the_demo_page_gives_its_expected_result(tmp_path: Path) -
 
         found = send("POST", "/appointment-lookup", "demo-session-0003", json={"code": code})
         assert found.status_code == 200  # step 6
-        assert found.json()["grant_expires_at"] == "2026-12-07T14:15:00Z"  # the clock is frozen
+        assert (
+            found.json()["grant_expires_at"] == "2026-12-07T07:15:00-07:00"
+        )  # the clock is frozen
         assert found.json()["appointments"][0]["code_hint"] == code[-4:]
         appointment_id = found.json()["appointments"][0]["id"]
 
@@ -371,7 +373,7 @@ def test_every_step_of_the_demo_page_gives_its_expected_result(tmp_path: Path) -
         "`slot_unavailable`",
         '"slot is full"',
         "`outside_office_hours`",
-        "`2026-12-07T14:15:00Z`",
+        "`2026-12-07T07:15:00-07:00`",
         "`type_change_not_allowed`",
         "`session_blocked`",
         "`invalid_transition`",

@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from riverbend.domain.verification import session_fingerprint
+
 audit_log = logging.getLogger("riverbend.audit")
 event_log = logging.getLogger("riverbend.events")
 
@@ -45,7 +47,7 @@ class EventLog:
     events: list[dict[str, Any]] = field(default_factory=list)
 
     def record(self, event: str, session_id: str, **fields: Any) -> None:
-        entry = {"event": event, "session": session_id, **fields}
+        entry = {"event": event, "session": session_fingerprint(session_id), **fields}
         self.events.append(entry)
         event_log.info("%s", entry)
 

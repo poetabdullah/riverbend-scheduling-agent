@@ -230,3 +230,20 @@ def test_fixed_clock_works_as_the_clock_for_trackers() -> None:
     tracker = AttemptTracker(FixedClock(T0), Settings())
     fail(tracker, "a")
     assert tracker.delay_seconds(verified=False) == 0.0
+
+
+# ----- the session id is a bearer secret: only a fingerprint may be written out -------------------
+
+
+def test_a_session_fingerprint_is_stable_short_and_does_not_contain_the_id() -> None:
+    from riverbend.domain.verification import session_fingerprint
+
+    session = "cli-an-example-session-id"
+    fingerprint = session_fingerprint(session)
+    assert fingerprint == session_fingerprint(session)
+    assert fingerprint != session_fingerprint(session + "x")
+    assert len(fingerprint) == 14
+    assert fingerprint.startswith("s-")
+    assert all(ch in string.hexdigits.lower() for ch in fingerprint[2:])
+    assert session not in fingerprint
+    assert session[4:] not in fingerprint

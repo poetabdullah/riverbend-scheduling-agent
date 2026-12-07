@@ -261,7 +261,3 @@ def pick_slots(config: ClinicConfig, matches: Sequence[Slot], wanted: SlotFilter
     if wanted.spread:
         return _spread(config, matches, wanted.limit)
     return list(matches[: wanted.limit])
-
-
-def narrow_slots(config: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
-    return pick_slots(config, matching_slots(config, slots, wanted), wanted)

@@ -28,9 +28,14 @@ jobs:
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
       - run: make mutation
+      - name: Show the kill rate on the run page
+        if: always()
+        run: cat test-results/mutation.txt >> "$GITHUB_STEP_SUMMARY" || echo "no mutation report was written"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: mutation-results
-          path: test-results/mutation.txt
+          path: |
+            test-results/mutation.txt
+            mutants/mutmut-cicd-stats.json
           if-no-files-found: ignore

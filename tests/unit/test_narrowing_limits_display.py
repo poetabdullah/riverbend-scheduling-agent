@@ -1,6 +1,6 @@
 """Slot narrowing, anti-hoarding limits, seed-change fit check and read-back text (A-15, A-16)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 
 import pytest
@@ -20,7 +20,6 @@ from riverbend.domain.scheduling import (
     SlotFilter,
     clinic_fit_error,
     matching_slots,
-    narrow_slots,
     open_slots,
     pick_slots,
     slot_for,
@@ -28,6 +27,13 @@ from riverbend.domain.scheduling import (
 from riverbend.domain.types import Appointment, Slot, Status
 
 MakeAppointment = Callable[..., Appointment]
+
+
+def narrow_slots(clinic: ClinicConfig, slots: Sequence[Slot], wanted: SlotFilter) -> list[Slot]:
+    """Filter, then pick: the two steps the availability route takes."""
+    return pick_slots(clinic, matching_slots(clinic, slots, wanted), wanted)
+
+
 NOW = datetime.fromisoformat("2026-12-07T14:00:00+00:00")  # 07:00 local (MST)
 
 

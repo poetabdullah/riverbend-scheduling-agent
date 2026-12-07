@@ -37,6 +37,10 @@ CONVERSATION = (
 PATIENT = {"name": "Jordan Smith", "date_of_birth": "1985-03-04"}
 
 
+async def _no_sleep(_seconds: float) -> None:
+    """The smoke run is one patient; the verification delay never applies."""
+
+
 def run_smoke(
     model: Model,
     model_id: str,
@@ -50,7 +54,7 @@ def run_smoke(
         db_url=file_url(workdir / "smoke.db"),
         clock=clock,
         seed_path=seed_path,
-        sleep=lambda _s: None,
+        sleep=_no_sleep,
     )
     http = TestClient(app)
     agent = Agent(model, ApiClient(http, "live-smoke-session"), clock, load_system_prompt())
@@ -105,7 +109,10 @@ def main() -> int:
         lines.append(text)
 
     model_id = model_name(None, os.environ)
-    show(f"credentials: {describe_credentials(report, os.environ)}")
+    # The key's shape (its length, its prefix) helps when a key is rejected, but it is a
+    # fingerprint, so it goes to the terminal only and never into the saved report.
+    print(f"credentials (not saved): {describe_credentials(report, os.environ)}")
+    show("credentials: found (their shape is shown on the terminal only, never saved)")
     with tempfile.TemporaryDirectory() as workdir:
         booked = run_smoke(
             AnthropicModel(anthropic.Anthropic(), model_id),

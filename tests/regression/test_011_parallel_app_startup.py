@@ -16,8 +16,12 @@ SEED = Path(__file__).resolve().parents[2] / "data" / "seed.json"
 CLOCK = FixedClock(datetime.fromisoformat("2026-12-07T14:00:00+00:00"))
 
 
+async def no_sleep(_seconds: float) -> None:
+    """Starting the app never waits; the sleep is only passed to satisfy the signature."""
+
+
 def start_app(_: int) -> int:
-    app = create_app(db_url=MEMORY_URL, clock=CLOCK, seed_path=SEED, sleep=lambda _s: None)
+    app = create_app(db_url=MEMORY_URL, clock=CLOCK, seed_path=SEED, sleep=no_sleep)
     try:
         return len(app.state.service.types())
     finally:

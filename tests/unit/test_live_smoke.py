@@ -81,7 +81,14 @@ def test_main_prints_and_saves_the_report(
     printed = capsys.readouterr().out
     saved = (tmp_path / "out" / "smoke.txt").read_text(encoding="utf-8")
     assert "RESULT: success" in printed
-    assert saved.rstrip("\n") == printed.rstrip("\n")
+    # The key's shape (length, prefix) is shown on the terminal only, never saved.
+    terminal_only = [line for line in printed.splitlines() if "(not saved)" in line]
+    assert len(terminal_only) == 1
+    assert terminal_only[0].startswith("credentials (not saved): ")
+    kept = [line for line in printed.splitlines() if "(not saved)" not in line]
+    assert saved.rstrip("\n").splitlines() == kept
+    assert "credentials: found" in saved
+    assert "length" not in saved
 
 
 def test_main_explains_missing_credentials_and_exits_2(
