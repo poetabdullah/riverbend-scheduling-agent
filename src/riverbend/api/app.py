@@ -147,6 +147,7 @@ def create_app(  # noqa: C901 - one function registering the documented routes
         weekdays: Annotated[list[Weekday] | None, Query()] = None,
         after: Annotated[str | None, Query(pattern=r"^\d{2}:\d{2}$")] = None,
         before: Annotated[str | None, Query(pattern=r"^\d{2}:\d{2}$")] = None,
+        spread: Annotated[bool, Query(description="Spread over days and times")] = False,
     ) -> AvailabilityOut:
         wanted = SlotFilter(
             part_of_day=part_of_day,
@@ -154,6 +155,7 @@ def create_app(  # noqa: C901 - one function registering the documented routes
             after=_clock_time(after),
             before=_clock_time(before),
             limit=limit,
+            spread=spread,
         )
         return service.availability(type, from_date, to_date, wanted)
 

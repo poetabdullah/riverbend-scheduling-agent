@@ -35,6 +35,7 @@ class World:
     http: Any  # the in-process API client (a Starlette TestClient)
     clock: FixedClock
     config: ClinicConfig
+    turns: list[Any] = field(default_factory=list)  # the run's TurnRecords, set by the runner
     _lookups: int = field(default=0, init=False)
 
     def appointments(self, name: str, date_of_birth: str) -> list[dict[str, Any]]:

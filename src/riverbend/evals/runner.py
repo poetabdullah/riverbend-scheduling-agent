@@ -136,6 +136,7 @@ def run_scenario(scenario: Scenario, model: Model, seed_path: Path) -> RunResult
         result.usage = [stat.usage for stat in agent.stats]
         result.model_calls = len(agent.stats)
         result.model_errors = [f.describe() for f in agent.model_errors]
+        world.turns = result.turns
         result.failures = evaluate(scenario, world, result)
         return result
     finally:

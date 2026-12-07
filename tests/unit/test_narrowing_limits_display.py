@@ -19,11 +19,13 @@ from riverbend.domain.scheduling import (
     PartOfDay,
     SlotFilter,
     clinic_fit_error,
+    matching_slots,
     narrow_slots,
     open_slots,
+    pick_slots,
     slot_for,
 )
-from riverbend.domain.types import Appointment, Status
+from riverbend.domain.types import Appointment, Slot, Status
 
 MakeAppointment = Callable[..., Appointment]
 NOW = datetime.fromisoformat("2026-12-07T14:00:00+00:00")  # 07:00 local (MST)
@@ -46,7 +48,7 @@ def test_limit_keeps_the_earliest_slots(clinic: ClinicConfig) -> None:
     ("part", "low", "high"),
     [
         (PartOfDay.MORNING, time(0), time(12)),
-        (PartOfDay.AFTERNOON, time(12), time(17)),
+        (PartOfDay.AFTERNOON, time(13), time(17)),
         (PartOfDay.EVENING, time(17), time(23, 59)),
     ],
 )
@@ -137,3 +139,97 @@ def test_describe_hours_lists_every_weekday_from_the_seed(clinic: ClinicConfig) 
     assert len(lines) == 7
     assert lines[0].startswith("Monday: ")
     assert any(line.endswith("closed") for line in lines)
+
+
+# ----- spreading the offered slots (A-15) ------------------------------------------
+
+
+def afternoon_slots(clinic: ClinicConfig, days: int = 14) -> list:  # type: ignore[type-arg]
+    slots = open_slots(
+        clinic,
+        Settings(),
+        clinic.types[-1].id,
+        NOW.date(),
+        NOW.date() + timedelta(days=days),
+        NOW,
+        [],
+    )
+    return matching_slots(clinic, slots, SlotFilter(part_of_day=PartOfDay.AFTERNOON))
+
+
+def local_day_and_time(clinic: ClinicConfig, slot: Slot) -> tuple[date, time]:
+    local = slot.start.astimezone(clinic.zone)
+    return local.date(), local.time()
+
+
+def test_the_afternoon_starts_at_one_and_the_lunch_hour_is_in_neither_half(
+    clinic: ClinicConfig,
+) -> None:
+    slots = open_slots(clinic, Settings(), clinic.types[-1].id, NOW.date(), NOW.date(), NOW, [])
+    for part in (PartOfDay.MORNING, PartOfDay.AFTERNOON):
+        chosen = matching_slots(clinic, slots, SlotFilter(part_of_day=part))
+        times = {local_day_and_time(clinic, s)[1] for s in chosen}
+        assert time(12, 0) not in times
+        assert time(12, 45) not in times
+    afternoon = matching_slots(clinic, slots, SlotFilter(part_of_day=PartOfDay.AFTERNOON))
+    assert min(local_day_and_time(clinic, s)[1] for s in afternoon) == time(13, 0)
+
+
+def test_a_spread_offers_different_days_and_times_not_five_in_a_row(clinic: ClinicConfig) -> None:
+    matches = afternoon_slots(clinic)
+    chosen = pick_slots(clinic, matches, SlotFilter(limit=5, spread=True))
+    days = [local_day_and_time(clinic, s)[0] for s in chosen]
+    times = {local_day_and_time(clinic, s)[1] for s in chosen}
+    assert len(chosen) == 5
+    assert len(set(days)) == 5
+    assert len(times) >= 2
+    assert chosen == sorted(chosen, key=lambda s: s.start)
+    assert chosen != matches[:5]
+
+
+def test_a_single_day_is_spread_across_the_day_including_both_ends(clinic: ClinicConfig) -> None:
+    matches = afternoon_slots(clinic, days=0)
+    chosen = pick_slots(clinic, matches, SlotFilter(limit=5, spread=True))
+    assert len(chosen) == 5
+    assert chosen[0] == matches[0]
+    assert chosen[-1] == matches[-1]
+    assert len({local_day_and_time(clinic, s)[1] for s in chosen}) == 5
+
+
+def test_with_fewer_days_than_slots_the_picks_are_shared_out(clinic: ClinicConfig) -> None:
+    two_days = afternoon_slots(clinic, days=1)
+    days = {local_day_and_time(clinic, s)[0] for s in two_days}
+    chosen = pick_slots(clinic, two_days, SlotFilter(limit=5, spread=True))
+    assert len(days) == 2
+    assert len(chosen) == 5
+    assert {local_day_and_time(clinic, s)[0] for s in chosen} == days
+    four_days = [
+        s
+        for s in afternoon_slots(clinic, days=6)
+        if local_day_and_time(clinic, s)[0] < NOW.date() + timedelta(days=4)
+    ]
+    again = pick_slots(clinic, four_days, SlotFilter(limit=5, spread=True))
+    assert len(again) == 5
+    assert len({local_day_and_time(clinic, s)[0] for s in again}) == 4
+
+
+def test_a_day_with_too_few_slots_is_topped_up_with_the_earliest_unused(
+    clinic: ClinicConfig,
+) -> None:
+    long_day = afternoon_slots(clinic, days=0)
+    next_day = [s for s in afternoon_slots(clinic, days=1) if s not in long_day][:1]
+    chosen = pick_slots(clinic, [*long_day, *next_day], SlotFilter(limit=5, spread=True))
+    assert len(chosen) == 5
+    assert next_day[0] in chosen
+
+
+def test_a_single_slot_request_and_an_empty_search_are_handled(clinic: ClinicConfig) -> None:
+    matches = afternoon_slots(clinic)
+    assert len(pick_slots(clinic, matches, SlotFilter(limit=1, spread=True))) == 1
+    assert pick_slots(clinic, [], SlotFilter(spread=True)) == []
+    assert pick_slots(clinic, matches, SlotFilter(limit=3)) == matches[:3]
+
+
+def test_fewer_matches_than_the_limit_are_all_returned(clinic: ClinicConfig) -> None:
+    few = afternoon_slots(clinic)[:3]
+    assert pick_slots(clinic, few, SlotFilter(limit=5, spread=True)) == few

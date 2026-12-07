@@ -440,6 +440,7 @@
         "type": "object"
       },
       "PartOfDay": {
+        "description": "Clear ranges of local start time (A-15); the lunch hour from 12:00 to 13:00 is in neither.",
         "enum": [
           "morning",
           "afternoon",
@@ -1374,6 +1375,18 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "description": "Spread over days and times",
+            "in": "query",
+            "name": "spread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Spread over days and times",
+              "title": "Spread",
+              "type": "boolean"
             }
           }
         ],

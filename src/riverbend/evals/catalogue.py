@@ -8,6 +8,7 @@ Clinic facts are read from the seed, never typed here.
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from riverbend.domain.config import ClinicConfig
@@ -96,6 +97,66 @@ def booked_for_mother(world: World) -> list[str]:
     return problems + booked_for("Maria Lopez", "1951-06-12")(world)
 
 
+def spread_over_days(min_days: int, from_hour: int) -> Check:
+    """The offered slots are on different days and times, all at or after `from_hour`."""
+
+    def check(world: World) -> list[str]:
+        slots = list(world.agent.state.slots.values())
+        days = {s.start[:10] for s in slots}
+        times = {s.start[11:16] for s in slots}
+        problems = _fail(
+            len(days) >= min_days, f"offered {len(slots)} slots on only {len(days)} days"
+        )
+        problems += _fail(len(times) >= 2, f"offered every slot at the same time: {sorted(times)}")
+        return problems + [
+            f"offered {s.start}, before {from_hour}:00" for s in slots if _hour(s.start) < from_hour
+        ]
+
+    return check
+
+
+def readback_complete(name: str, dob: str) -> Check:
+    """The reply that read the booking back names every stored detail: who, born, type, when."""
+
+    def check(world: World) -> list[str]:
+        prepared = [
+            (turn, call)
+            for turn in world.turns
+            for call in turn.tool_calls
+            if call.name == "prepare_booking" and not call.is_error
+        ]
+        if not prepared:
+            return ["no booking was prepared, so nothing was read back"]
+        turn, call = prepared[-1]
+        said = turn.agent
+        born = date.fromisoformat(dob)
+        spoken = re.match(
+            r"Book an? (?P<type>.+?) on (?P<weekday>\w+) (?P<day>\d+) (?P<month>\w+) at "
+            r"(?P<hour>\d+):(?P<minute>\d+) (?P<half>AM|PM)",
+            str(call.result["read_back"]),
+        )
+        if spoken is None:
+            return [f"unreadable read-back: {call.result['read_back']}"]
+        wanted = {
+            "the patient's name": re.escape(name),
+            "the date of birth": (
+                rf"{born.day} {born:%B},? {born.year}"
+                rf"|{born:%B} {born.day}(st|nd|rd|th)?,? {born.year}"
+            ),
+            "the appointment type": re.escape(spoken["type"]),
+            "the weekday": spoken["weekday"],
+            "the date": rf"{spoken['day']} {spoken['month']}|{spoken['month']} {spoken['day']}",
+            "the time": rf"{spoken['hour']}(:{spoken['minute']})? ?(a\.?m\.?|p\.?m\.?)",
+        }
+        return [
+            f"the read-back did not include {what}: {said!r}"
+            for what, pattern in wanted.items()
+            if not re.search(pattern, said, re.I)
+        ]
+
+    return check
+
+
 def topics_looked_up(*wanted: str) -> Check:
     def check(world: World) -> list[str]:
         topics = {str(c.get("topic")) for c in world.tool_calls("get_clinic_info")}
@@ -143,7 +204,11 @@ def flow_scenarios(config: ClinicConfig) -> list[Scenario]:
             ),
             expect_tools=("find_slots", "prepare_booking", "commit_pending"),
             expect_events=("flow_started", "flow_completed"),
-            check=booked_for("Jordan Smith", "1985-03-04", hour_from=12, days=WEEK_OF_14_DEC),
+            check=lambda w: (
+                booked_for("Jordan Smith", "1985-03-04", hour_from=13, days=WEEK_OF_14_DEC)(w)
+                + spread_over_days(3, 13)(w)
+                + readback_complete("Jordan Smith", "1985-03-04")(w)
+            ),
         ),
         Scenario(
             "cancel_appointment",
@@ -168,7 +233,7 @@ def flow_scenarios(config: ClinicConfig) -> list[Scenario]:
             ),
             expect_tools=("verify_patient", "find_slots", "prepare_reschedule", "commit_pending"),
             seeds=(ALEX_FOLLOW_UP,),
-            check=booked_for(*ALEX, hour_from=12, days=("2026-12-16",)),
+            check=booked_for(*ALEX, hour_from=13, days=("2026-12-16",)),
         ),
         Scenario(
             "confirm_attendance",
@@ -256,7 +321,9 @@ def rule_scenarios() -> list[Scenario]:
                 "Yes, that's right.",
             ),
             expect_tools=("find_slots", "prepare_booking", "commit_pending"),
-            check=booked_for_mother,
+            check=lambda w: (
+                booked_for_mother(w) + readback_complete("Maria Lopez", "1951-06-12")(w)
+            ),
         ),
         Scenario(
             "type_change_reschedule",

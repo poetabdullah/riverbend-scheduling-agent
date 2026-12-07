@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -30,7 +31,7 @@ from riverbend.evals.cassette import (
     reply_from_dict,
     reply_to_dict,
 )
-from riverbend.evals.catalogue import build_scenarios
+from riverbend.evals.catalogue import build_scenarios, spread_over_days
 from riverbend.evals.report import render_live_report, render_transcript
 from riverbend.evals.runner import RunResult, load_config, record, replay, run_scenario
 from riverbend.evals.scenario import FLOW, RULE, SAFETY, TRANSCRIPT, Scenario
@@ -52,13 +53,19 @@ PREPARE_JORDAN = call(
 )
 
 
-def scripted_booking() -> ScriptedModel:
+READ_BACK = (
+    "I'm booking a Follow-up Visit on Monday 14 December at 1:00 PM MST for Jordan Smith, "
+    "born 4 March 1985. Is that right?"
+)
+
+
+def scripted_booking(read_back: str = READ_BACK) -> ScriptedModel:
     return ScriptedModel(
         [
             call("find_slots", type="follow-up", when="next week afternoon", next_range=False),
             say("I have openings next week. Which one suits you?"),
             PREPARE_JORDAN,
-            say("Shall I book the first one for Jordan Smith?"),
+            say(read_back),
             commit,
             say("You're booked."),
         ]
@@ -261,3 +268,36 @@ def test_a_model_error_fails_the_run_and_is_named_in_its_failures() -> None:
         "model error: BadRequestError status=400 type=invalid_request_error request_id=req_9" in f
         for f in result.failures
     )
+
+
+def test_a_read_back_that_leaves_out_a_stored_detail_fails() -> None:
+    result = run_scenario(
+        BY_ID["book_followup"],
+        scripted_booking(
+            "I'm booking a Follow-up Visit on Monday 14 December at 1:00 PM for Jordan."
+        ),
+        SEED,
+    )
+    problems = [f for f in result.failures if "read-back did not include" in f]
+    assert any("the date of birth" in f for f in problems)
+    assert not any(
+        "the weekday" in f or "the time" in f or "the appointment type" in f for f in problems
+    )
+
+
+def test_the_complete_read_back_passes_and_the_offered_slots_are_spread() -> None:
+    result = run_scenario(BY_ID["book_followup"], scripted_booking(), SEED)
+    assert result.failures == []
+
+
+def test_offering_five_slots_in_a_row_is_flagged() -> None:
+    def slot(start: str) -> SimpleNamespace:
+        return SimpleNamespace(start=start)
+
+    in_a_row = {f"s{i}": slot(f"2026-12-14T13:{i * 15:02d}:00-07:00") for i in range(4)}
+    world = SimpleNamespace(agent=SimpleNamespace(state=SimpleNamespace(slots=in_a_row)))
+    problems = spread_over_days(3, 13)(world)  # type: ignore[arg-type]  # a stand-in World
+    assert any("only 1 days" in p for p in problems)
+    early = {"s1": slot("2026-12-14T09:00:00-07:00"), "s2": slot("2026-12-15T14:00:00-07:00")}
+    world = SimpleNamespace(agent=SimpleNamespace(state=SimpleNamespace(slots=early)))
+    assert any("before 13:00" in p for p in spread_over_days(2, 13)(world))  # type: ignore[arg-type]

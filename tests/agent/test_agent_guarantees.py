@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,44 @@ def appointment_start(rig: Rig, code: str) -> str:
         "/appointment-lookup", json={"code": code}, headers={"X-Session-Id": "peek-session-9999"}
     )
     return str(found.json()["appointments"][0]["start"])
+
+
+def test_find_slots_offers_a_spread_in_the_stated_range(make_rig: MakeRig) -> None:
+    script: list[Step] = [
+        call("find_slots", type="follow-up", when="next week in the afternoon", next_range=False),
+        say("Here are some times."),
+    ]
+    rig = make_rig(script)
+    rig.agent.handle("a follow-up next week in the afternoon")
+    slots = list(rig.agent.state.slots.values())
+    assert len(slots) == 5
+    assert len({s.start[:10] for s in slots}) >= 3
+    assert all(int(s.start[11:13]) >= 13 for s in slots)
+
+
+def test_the_booking_read_back_carries_the_name_and_birth_date_and_the_code_is_plain_text(
+    make_rig: MakeRig,
+) -> None:
+    script: list[Step] = [
+        call("find_slots", type="follow-up", when="tomorrow", next_range=False),
+        PREPARE,
+        say("Book it?"),
+        commit,
+        say("Done."),
+    ]
+    rig = make_rig(script)
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    prepared = tool_results(rig.model.requests[-1]["messages"])[-1]
+    assert "for Alex Doe. Date of birth 2 January 1990." in prepared["read_back"]
+    rig.agent.handle("yes")
+    code = rig.last_tool_result()["confirmation_code"]
+    assert re.fullmatch(r"[0-9A-Z]{4}-[0-9A-Z]{4}", code)
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"code": code.lower()},
+        headers={"X-Session-Id": "peek-session-7777"},
+    )
+    assert found.status_code == 200  # the displayed form works when typed back
 
 
 # ----- reschedule (R-01, R-21, R-105) -------------------------------------------

@@ -28,13 +28,14 @@ def new_confirmation_code(choice: Callable[[str], str] = secrets.choice) -> str:
     return "".join(choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
 
 
-def _normalise_code(code: str) -> str:
-    return code.strip().upper()
+def normalise_code(code: str) -> str:
+    """Case, spaces and hyphens do not matter: the code is shown as "SGPM-HB10" (R-147)."""
+    return "".join(ch for ch in code.upper() if ch not in " -\t")
 
 
 def match_code(appointments: Sequence[Appointment], code: str) -> list[Appointment]:
     """A code unlocks only the appointment it belongs to, and never a cancelled one (R-34, R-95)."""
-    wanted = _normalise_code(code).encode()
+    wanted = normalise_code(code).encode()
     return [a for a in appointments if a.active and hmac.compare_digest(a.code.encode(), wanted)]
 
 

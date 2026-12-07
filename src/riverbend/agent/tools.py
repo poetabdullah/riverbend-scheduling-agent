@@ -12,7 +12,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from riverbend.agent.client import ApiClient, ApiProblem
@@ -46,7 +46,7 @@ HANDOFF_REASONS = (
     "urgent_no_slot",
     "other",
 )
-MAX_DOB_LENGTH = 10
+CODE_GROUP = 4
 
 
 @dataclass
@@ -199,6 +199,21 @@ def tool_definitions(type_ids: list[str]) -> list[dict[str, Any]]:
     ]
 
 
+def format_code(code: str) -> str:
+    """Show a confirmation code as two groups of four, for example SGPM-HB10 (R-147)."""
+    return f"{code[:4]}-{code[4:]}" if len(code) == CODE_GROUP * 2 else code
+
+
+def _dob_detail(date_of_birth: str) -> str:
+    """The date of birth in words, added to a booking read-back so the patient hears everything
+    that will be stored. An unreadable date adds nothing: the API rejects it with its own error."""
+    try:
+        born = date.fromisoformat(date_of_birth)
+    except ValueError:
+        return ""
+    return f" Date of birth {born.day} {born:%B %Y}."
+
+
 def _friendly(day: Any) -> str:
     return f"{day:%A} {day.day} {day:%B}"
 
@@ -209,6 +224,7 @@ def _availability_params(query: SlotQuery) -> list[tuple[str, str]]:
         ("from", str(query.from_date)),
         ("to", str(query.to_date)),
         ("limit", "5"),
+        ("spread", "true"),  # offer a spread over days and times, not five in a row
     ]
     params += [("weekdays", day) for day in query.weekdays]
     if query.part_of_day:
@@ -400,12 +416,19 @@ class ToolBox:
         return self.state.slots.get(handle)
 
     def _prepare(
-        self, action: str, method: str, path: str, body: dict[str, Any] | None, ref: str = ""
+        self,
+        action: str,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None,
+        ref: str = "",
+        detail: str = "",
     ) -> ToolResult:
         """Dry-run a change. The payload hash covers the action, the appointment *handle* and the
         body, not the appointment's random id, so the same conversation always yields the same
         pending id (which keeps recorded conversations replayable)."""
         result = self.client.change(method, path, body, dry_run=True, key=None)
+        read_back = f"{result['summary']}{detail}"
         digest = hashlib.sha256(
             json.dumps({"action": action, "ref": ref, "body": body}, sort_keys=True).encode()
         ).hexdigest()
@@ -416,7 +439,7 @@ class ToolBox:
             path=path,
             body=body,
             payload_hash=digest,
-            read_back=result["summary"],
+            read_back=read_back,
             prepared_turn=self.state.turn,
             prepared_at=self.clock.now(),
             idempotency_key=f"{digest[:32]}-{self.state.prepares}",
@@ -426,7 +449,7 @@ class ToolBox:
             self.state.flow = action
             self.events.record(FLOW_STARTED, self.state.session_id, flow=action)
         out: dict[str, Any] = {
-            "read_back": result["summary"],
+            "read_back": read_back,
             "pending_id": pending.pending_id,
             "instruction": "Read this back in plain words and ask the patient to say yes.",
         }
@@ -460,7 +483,9 @@ class ToolBox:
             )
         self.state.identity = {"name": name, "date_of_birth": date_of_birth}
         body = {"type": type, "start": chosen.start, "name": name, "date_of_birth": date_of_birth}
-        return self._prepare("booking", "POST", "/appointments", body)
+        return self._prepare(
+            "booking", "POST", "/appointments", body, detail=_dob_detail(date_of_birth)
+        )
 
     def _prepare_reschedule(self, appointment: str, slot: str) -> ToolResult:
         current, chosen = self.state.appointments.get(appointment), self._slot(slot)
@@ -538,6 +563,8 @@ class ToolBox:
             "status": ref.status,
         }
         if result.get("code"):
-            out["confirmation_code"] = result["code"]  # the one time the full code is returned
+            # The one time the full code is returned, as text, e.g. SGPM-HB10. How it is spoken
+            # (letter by letter) is for the voice interface, not for this channel-neutral core.
+            out["confirmation_code"] = format_code(result["code"])
             self.state.verified = True
         return ToolResult(out)
