@@ -44,6 +44,6 @@ Not measured: repeated runs. A k = 5 live eval was started, but the account ran 
 | `make recorded-summary` | offline: tokens and prompt revisions from the cassettes | `test-results/live/recorded-run.md` |
 | `make evals-live` | every scenario `EVAL_RUNS` times (default 5): pass@1, pass^k, Wilson 95% | `test-results/live/evals.md`, `evals.json` |
 
-**Mutation testing:** `make mutation` (manual or weekly workflow) on the domain modules only; it skips while none exist, so its first real run comes after the domain PR ([005]) and the workflow's 3.14 pin is unverified until then. Record survivors as work items.
+**Mutation testing:** `make mutation` (manual or weekly workflow) on the domain modules only; its workflow is pinned to Python 3.14 because `mutmut`'s dependency `libcst` has no 3.15 wheel. It has not been run: the domain modules exist now, but no mutation run was made, so no kill rate is claimed. Record survivors as work items.
 
 **Local gates:** `make setup` installs them. Pre-commit (staged files): ruff, mypy, branch name, lockfile, secrets, large and binary files, then affected tests via testmon. Commit-msg: subject format. Pre-push: refuse `main`, then full `make ci`. `--no-verify` exists for humans in emergencies only.

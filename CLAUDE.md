@@ -18,13 +18,14 @@ make evals-live       # live model; costs money; manual only (asks first)
 ```
 Chat with the agent: `make chat` (needs `ANTHROPIC_API_KEY` in `.env`; see `.env.example`). API alone: `make run-api`. Test layers and gates: `docs/TESTING.md`.
 
-## Repo map (planned paths marked *)
-- `src/riverbend/domain/`* types and state transitions (AppointmentType, Slot, Appointment, PatientIdentity, ConfirmationCode)
-- `src/riverbend/api/`* FastAPI app and business rules
-- `src/riverbend/agent/`* orchestrator, tools, API client; `src/riverbend/prompts/`* versioned system prompt
-- `src/riverbend/cli/`* text interface (voice goes beside it later)
+## Repo map
+- `src/riverbend/domain/` pure rules and types (slots, lifecycle, verification, yes-check, matching)
+- `src/riverbend/api/`, `src/riverbend/storage/` FastAPI service over SQLite (repository interface, Alembic migration)
+- `src/riverbend/agent/` orchestrator, tools, state, safety, model adapter, dates; `src/riverbend/prompts/` the versioned system prompt and its earlier revision
+- `src/riverbend/cli.py` text interface (voice goes beside it later); `src/riverbend/config.py` the one `.env` loader
+- `src/riverbend/evals/` scenarios, cassettes, runner, reports; recordings in `tests/evals/cassettes/`
 - `tests/{unit,property,contract,agent,evals,smoke,regression}/` one directory per layer; `test-results/` committed JUnit + coverage
-- `docs/`, `transcripts/`* (from real runs only), `ai-threads/`* (exported sessions)
+- `docs/`, `transcripts/` (from real runs only), `ai-threads/` (exported sessions)
 
 ## Invariants (each is a REQUIREMENTS row; the API enforces them, not the prompt)
 - The LLM proposes, deterministic code disposes. Rules live server-side: capacity/double-booking R-14, time limits R-15, hours and closed dates R-16, same-type reschedule R-18, lifecycle R-91, R-94, R-95, verification R-32.

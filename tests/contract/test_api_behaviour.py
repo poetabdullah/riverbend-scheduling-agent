@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from riverbend.domain.config import ClinicConfig, Settings
 from tests.contract.conftest import Api
@@ -320,11 +321,17 @@ def test_global_failures_slow_verification_but_grant_holders_are_exempt(make_api
     assert delays[3] == 0.0  # at the limit of 3, not over it
     assert delays[-1] > delays[4] > 0  # then grows with each failure
     api.sleeps.clear()
+    booker = api.client.post(
+        "/appointment-lookup", json={"code": first["code"]}, headers=api.headers(S1)
+    )
+    assert booker.status_code == 200
+    assert api.sleeps[-1] > 0  # booking alone earns no exemption: a throwaway booking is not proof
+    api.sleeps.clear()
     holder = api.client.post(
         "/appointment-lookup", json={"code": first["code"]}, headers=api.headers(S1)
     )
     assert holder.status_code == 200
-    assert api.sleeps == [0.0]  # S1 holds a grant, so it is not slowed while others are
+    assert api.sleeps == [0.0]  # a successful lookup did earn it, so S1 is not slowed any more
 
 
 def test_lookup_request_needs_exactly_one_method(api: Api) -> None:
@@ -501,3 +508,26 @@ def test_a_repeated_idempotency_key_replays_the_first_result(api: Api) -> None:
 def test_unknown_routes_and_methods_use_the_error_shape(api: Api) -> None:
     error(api.client.get("/nope"), 404, "not_found")
     assert api.client.put("/health").status_code == 405
+
+
+def test_an_unexpected_failure_still_answers_in_the_error_shape(
+    api: Api, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def boom() -> None:
+        raise RuntimeError("something nobody planned for")
+
+    monkeypatch.setattr(api.app.state.service, "types", boom)
+    quiet = TestClient(api.app, raise_server_exceptions=False)
+    response = quiet.get("/appointment-types")
+    body = error(response, 500, "internal_error")
+    assert "staff" in body["next_step"]
+    assert "something nobody planned for" not in response.text  # the cause is logged, not shown
+    assert "something nobody planned for" in caplog.text
+
+
+def test_a_date_range_at_the_end_of_time_is_an_invalid_request_not_a_crash(api: Api) -> None:
+    response = api.client.get(
+        "/availability",
+        params={"type": api.clinic.types[0].id, "from": "9999-12-25", "to": "9999-12-31"},
+    )
+    error(response, 422, "invalid_request")

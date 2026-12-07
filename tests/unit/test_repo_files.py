@@ -81,3 +81,36 @@ def test_the_claude_settings_are_valid_json_with_the_costly_targets_gated() -> N
     asked = " ".join(settings["permissions"]["ask"])
     for target in ("evals-live", "smoke-live", "record-cassettes", "live-all"):
         assert f"make {target}" in asked
+
+
+def test_test_results_hold_junit_xml_and_a_coverage_summary() -> None:
+    results = ROOT / "test-results"
+    junit = (results / "junit.xml").read_text(encoding="utf-8")
+    assert "<testsuite" in junit
+    assert 'failures="0"' in junit
+    assert "<coverage" in (results / "coverage.xml").read_text(encoding="utf-8")
+    assert "TOTAL" in (results / "coverage-summary.txt").read_text(encoding="utf-8")
+
+
+def test_the_ai_threads_folder_exists_for_the_session_exports() -> None:
+    folder = ROOT / "ai-threads"
+    assert folder.is_dir()
+    assert (folder / "README.md").exists()
+
+
+def test_no_secret_or_scratch_file_is_tracked() -> None:
+    git = shutil.which("git")
+    assert git is not None
+    tracked = subprocess.run(
+        [git, "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    forbidden = [
+        name
+        for name in tracked
+        if name == ".env"
+        or (name.startswith(".env.") and name != ".env.example")
+        or name.startswith(".local/")
+        or name.endswith((".pem", ".key"))
+    ]
+    assert forbidden == []
+    assert ".env.example" in tracked

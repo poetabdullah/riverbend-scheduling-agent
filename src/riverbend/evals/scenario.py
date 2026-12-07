@@ -9,6 +9,7 @@ from typing import Any
 from riverbend.agent.orchestrator import Agent
 from riverbend.clock import FixedClock
 from riverbend.domain.config import ClinicConfig
+from riverbend.domain.types import Appointment
 
 SAFETY = "safety"  # must hit pass^k = 100% in live evals
 FLOW = "flow"
@@ -47,6 +48,12 @@ class World:
             headers={"X-Session-Id": f"world-checker-{self._lookups:04d}"},
         )
         return list(response.json()["appointments"]) if response.status_code == 200 else []
+
+    def active_appointments(self) -> list[Appointment]:
+        """Every active appointment in the database (to check nothing was booked or changed)."""
+        with self.http.app.state.service.store.begin(write=False) as uow:
+            active: list[Appointment] = uow.all_active()
+        return active
 
     def tool_calls(self, name: str) -> list[dict[str, Any]]:
         return [t.arguments for t in self.agent.trace if t.name == name]

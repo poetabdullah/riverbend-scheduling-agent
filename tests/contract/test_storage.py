@@ -242,3 +242,52 @@ def test_concurrent_commits_with_one_key_book_once(make_api: MakeApi, tmp_path: 
         headers=apis[0].headers("verify-session-1"),
     )
     assert len(found.json()["appointments"]) == 1
+
+
+def _flagged(make_api: MakeApi, tmp_path: Path) -> tuple[Api, dict[str, Any], str]:
+    """An appointment that no longer fits the seed (its weekday is now closed), and the new app."""
+    db = file_url(tmp_path / "riverbend.db")
+    first = make_api(db_url=db)
+    type_id = first.clinic.types[0].id
+    booked = first.book("session-one-aaaa", first.slots(type_id)[0]["start"], type_id).json()
+    weekday = datetime.fromisoformat(booked["appointment"]["start"]).strftime("%A").lower()
+    changed = json.loads(SEED.read_text())
+    changed["officeHours"][weekday] = None
+    new_seed = tmp_path / "seed.json"
+    new_seed.write_text(json.dumps(changed))
+    second = make_api(db_url=db, seed=new_seed)
+    second.client.post(
+        "/appointment-lookup",
+        json={"code": booked["code"]},
+        headers=second.headers("session-two-bbbb"),
+    )
+    return second, booked, type_id
+
+
+def test_a_flagged_appointment_keeps_its_capacity_until_it_is_cancelled_or_moved(
+    make_api: MakeApi, tmp_path: Path
+) -> None:
+    second, booked, _ = _flagged(make_api, tmp_path)
+    start = datetime.fromisoformat(booked["appointment"]["start"])
+    end = datetime.fromisoformat(booked["appointment"]["end"])
+    with second.app.state.service.store.begin(write=False) as uow:
+        holding = uow.active_between(start, end)
+    assert [str(a.id) for a in holding] == [booked["appointment"]["id"]]
+    url = f"/appointments/{booked['appointment']['id']}"
+    second.client.delete(url, headers=second.headers("session-two-bbbb"))
+    with second.app.state.service.store.begin(write=False) as uow:
+        assert uow.active_between(start, end) == []  # cancelling releases it
+
+
+def test_rescheduling_a_flagged_appointment_to_a_valid_slot_clears_the_flag(
+    make_api: MakeApi, tmp_path: Path
+) -> None:
+    second, booked, type_id = _flagged(make_api, tmp_path)
+    url = f"/appointments/{booked['appointment']['id']}"
+    headers = second.headers("session-two-bbbb")
+    assert second.client.get(url, headers=headers).json()["flag"]
+    target = second.slots(type_id, 5)[0]["start"]  # open under the new seed, so on another weekday
+    moved = second.client.patch(url, json={"start": target}, headers=headers)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["appointment"]["flag"] is None
+    assert second.client.get(url, headers=headers).json()["flag"] is None

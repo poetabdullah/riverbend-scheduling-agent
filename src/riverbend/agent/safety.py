@@ -17,16 +17,22 @@ class SafetyKind(StrEnum):
 
 _EMERGENCY = re.compile(
     r"chest (?:pain|pressure|tightness)|heart attack|(?:can'?t|cannot|can not|unable to) breathe"
-    r"|trouble breathing|difficulty breathing|shortness of breath|struggling to breathe"
+    r"|(?:trouble|difficulty|hard to|struggling to) breath|shortness of breath|gasping"
+    r"|(?:not|stopped|stops|stopping) breathing|can'?t catch (?:my|his|her|their) breath"
     r"|(?:having|possible|suspected|signs? of|might be) (?:a )?stroke"
-    r"|face (?:is )?droop|slurred speech|unconscious|unresponsive|passed out|fainted"
-    r"|seizure|overdos|poison|choking|severe(?:ly)? bleeding|bleeding (?:heavily|badly)"
-    r"|won'?t stop bleeding|anaphyla|severe allergic|allergic reaction.*(?:swell|throat)"
-    r"|call(?:ing)? 911|need an ambulance|gunshot|stabbed|\bcoughing (?:up )?blood"
+    r"|face (?:is )?droop|slurred speech|unconscious|unresponsive|passed out|collapsed"
+    r"|(?:just|suddenly) fainted"
+    r"|(?:having|had|has had|just had) (?:a )?seizure|seizing|convuls"
+    r"|overdos|poisoned|poisoning|swallowed (?:poison|bleach)"
+    r"|(?:is|am|are|was) choking|choking on|severe(?:ly)? bleeding|heavy bleeding"
+    r"|bleeding (?:heavily|badly|a lot)|won'?t stop bleeding|anaphyla|severe allergic"
+    r"|allergic reaction.*(?:swell|throat)|call(?:ing)? 911|need an ambulance|gunshot|stabbed"
+    r"|\bcoughing (?:up )?blood"
 )
 _SELF_HARM = re.compile(
-    r"suicid|kill myself|end my life|want to die|hurt myself|self[- ]?harm"
-    r"|(?:don'?t|do not) want to (?:live|be alive)|better off dead|take my own life"
+    r"suicid|kill myself|end my life|end it all|ending it all|want to die|hurt myself"
+    r"|self[- ]?harm|(?:don'?t|do not) want to (?:live|be alive|be here)|better off dead"
+    r"|take my own life"
 )
 
 EMERGENCY_MESSAGE = (

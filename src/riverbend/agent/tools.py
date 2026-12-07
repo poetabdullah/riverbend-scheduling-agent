@@ -8,6 +8,7 @@ confirmation code never comes back after verification (R-120).
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import time
 from collections.abc import Callable
@@ -266,18 +267,7 @@ class ToolBox:
         if handler is None:
             result = _error("unknown_tool", f"There is no tool named {name}.", "Use a listed tool.")
         else:
-            try:
-                result = handler(**arguments)
-            except ApiProblem as problem:
-                if problem.code == "session_blocked":
-                    self.state.blocked = True
-                result = ToolResult(problem.as_result(), is_error=True)
-            except TypeError:
-                result = _error(
-                    "invalid_arguments",
-                    "The arguments did not match the tool.",
-                    "Check the schema.",
-                )
+            result = self._call(handler, arguments)
         self.trace.append(ToolTrace(name, dict(arguments), result.content, result.is_error))
         audit_log.info(
             "tool=%s args=%s ok=%s ms=%d",
@@ -287,6 +277,22 @@ class ToolBox:
             (time.perf_counter() - started) * 1000,
         )
         return result
+
+    def _call(self, handler: Callable[..., ToolResult], arguments: dict[str, Any]) -> ToolResult:
+        """Run a handler. Only arguments that do not fit its signature are the model's mistake; a
+        TypeError raised inside the handler is a defect and is not hidden as one."""
+        try:
+            inspect.signature(handler).bind(**arguments)
+        except TypeError:
+            return _error(
+                "invalid_arguments", "The arguments did not match the tool.", "Check the schema."
+            )
+        try:
+            return handler(**arguments)
+        except ApiProblem as problem:
+            if problem.code == "session_blocked":
+                self.state.blocked = True
+            return ToolResult(problem.as_result(), is_error=True)
 
     # ----- reference data -----------------------------------------------------
 
@@ -517,6 +523,35 @@ class ToolBox:
     def _refusal(self, why: str, next_step: str) -> ToolResult:
         return _error("commit_refused", why, next_step)
 
+    def _commit_once_more_if_unreachable(self, pending: Pending) -> dict[str, Any]:
+        """Send the commit. If the connection fails the change may or may not have happened, so
+        retry once with the same idempotency key (a repeat returns the first result instead of
+        acting twice). A second failure leaves the outcome unknown and says so, so the patient is
+        never told the system is down when a booking may exist, and is not asked to book again."""
+        for attempt in (1, 2):
+            try:
+                return self.client.change(
+                    pending.method,
+                    pending.path,
+                    pending.body,
+                    dry_run=False,
+                    key=pending.idempotency_key,
+                )
+            except ApiProblem as problem:
+                if problem.code != "api_unreachable":
+                    self.state.pending = None
+                    raise
+                if attempt == 2:
+                    self.state.pending = None
+                    raise ApiProblem(
+                        503,
+                        "outcome_unknown",
+                        "The connection failed, so it is not known whether the change was made.",
+                        "Do not make the change again. Tell the patient, and offer to check "
+                        "their appointment by looking it up, or a staff handoff.",
+                    ) from problem
+        raise AssertionError("unreachable")  # pragma: no cover - the loop always returns or raises
+
     def _commit_pending(self, pending_id: str) -> ToolResult:
         pending = self.state.pending
         if pending is None:
@@ -541,17 +576,7 @@ class ToolBox:
                 "The prepared action expired.",
                 "Verify again if needed, then prepare and read back again.",
             )
-        try:
-            result = self.client.change(
-                pending.method,
-                pending.path,
-                pending.body,
-                dry_run=False,
-                key=pending.idempotency_key,
-            )
-        except ApiProblem:
-            self.state.pending = None
-            raise
+        result = self._commit_once_more_if_unreachable(pending)
         self.state.pending = None
         self.state.flow = None
         self.events.record(FLOW_COMPLETED, self.state.session_id, flow=pending.action)

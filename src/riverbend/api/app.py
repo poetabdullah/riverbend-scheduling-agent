@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import weakref
@@ -128,6 +129,17 @@ def _build_app(  # noqa: C901 - one function registering the documented routes
             next_step="Correct the request and try again.",
         )
         return JSONResponse(body.model_dump(), status_code=422)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(_: Request, error: Exception) -> JSONResponse:
+        """Whatever was not foreseen still answers in the one error shape, and is logged."""
+        logging.getLogger("riverbend.api").error("unhandled error", exc_info=error)
+        body = ErrorBody(
+            code="internal_error",
+            message="Something went wrong on our side.",
+            next_step="Apologise and offer to hand the patient to clinic staff.",
+        )
+        return JSONResponse(body.model_dump(), status_code=500)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, error: StarletteHTTPException) -> JSONResponse:

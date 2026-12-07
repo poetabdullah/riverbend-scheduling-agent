@@ -44,6 +44,9 @@ class When:
 _TIME = r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?"
 _AFTER = re.compile(rf"\b(?:after|from|starting)\s+(noon|{_TIME})")
 _BEFORE = re.compile(rf"\b(?:before|by|until)\s+(noon|{_TIME})")
+_DAY_CONTEXT = re.compile(
+    r"\s*(?:/|(?:st|nd|rd|th)\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)"
+)
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
 _ORD = r"(\d{1,2})(?:st|nd|rd|th)?"
@@ -71,6 +74,17 @@ def _clock(match: re.Match[str], offset: int) -> time:
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         raise WhenError(f"{match.group(0)!r} is not a valid time")
     return time(hour, minute)
+
+
+def _find_clock(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
+    """The first time of day after a word like "after" or "before". A bare number followed by a
+    month, an ordinal or a slash is a date ("before 14 December", "until 12/20"), not a time."""
+    for match in pattern.finditer(text):
+        bare = match.group(1) != "noon" and match.group(3) is None and match.group(4) is None
+        if bare and _DAY_CONTEXT.match(text, match.end()):
+            continue
+        return match
+    return None
 
 
 def _make_date(year: int, month: int, day: int, today: date) -> date:
@@ -101,7 +115,10 @@ def _month_number(prefix: str) -> int:
 
 def _span(today: date, text: str) -> tuple[date, date, frozenset[str]] | None:  # noqa: C901 - one branch per phrase form
     if match := _ISO.search(text):
-        day = date(int(match[1]), int(match[2]), int(match[3]))
+        try:
+            day = date(int(match[1]), int(match[2]), int(match[3]))
+        except ValueError:
+            raise WhenError(f"{match[0]} is not a real date") from None
         return day, day, frozenset()
     if match := _MONTH_FIRST.search(text):
         day = _make_date(today.year, _month_number(match[1]), int(match[2]), today)
@@ -150,10 +167,10 @@ def parse_when(phrase: str, today: date) -> When:
     """Turn what the patient said into a date range and filters. Raises WhenError if unusable."""
     text = " ".join(phrase.lower().replace(",", " ").split())
     after = before = None
-    if match := _AFTER.search(text):
+    if match := _find_clock(_AFTER, text):
         after = _clock(match, 1)
         text = text.replace(match.group(0), " ")
-    if match := _BEFORE.search(text):
+    if match := _find_clock(_BEFORE, text):
         before = _clock(match, 1)
         text = text.replace(match.group(0), " ")
     part = next((p for p in PartOfDay if re.search(rf"\b{p.value}s?\b", text)), None)

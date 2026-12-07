@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import math
 import secrets
+import threading
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -59,6 +60,7 @@ class Grant:
     session_id: str
     appointment_ids: frozenset[UUID]
     expires_at: datetime
+    verified: bool  # earned by a successful lookup, not just by making a booking
 
 
 @dataclass
@@ -68,26 +70,34 @@ class GrantStore:
     clock: Clock
     settings: Settings
     _grants: dict[str, Grant] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def issue(self, session_id: str, appointment_ids: frozenset[UUID]) -> Grant:
-        """Add to any live grant for the session, so verifying twice keeps earlier access."""
-        now = self.clock.now()
-        live = self._live(session_id)
-        merged = (live.appointment_ids if live else frozenset()) | appointment_ids
-        grant = Grant(
-            session_id=session_id,
-            appointment_ids=merged,
-            expires_at=now + timedelta(minutes=self.settings.grant_ttl_minutes),
-        )
-        self._grants[session_id] = grant
-        return grant
+    def issue(self, session_id: str, appointment_ids: frozenset[UUID], *, verified: bool) -> Grant:
+        """Add to any live grant for the session, so verifying twice keeps earlier access.
+
+        `verified` is true only for a successful lookup. A booking gives access to the new
+        appointment but is not proof of identity, so it earns no exemption from slowing (A-02).
+        """
+        with self._lock:
+            live = self._live(session_id)
+            grant = Grant(
+                session_id=session_id,
+                appointment_ids=(live.appointment_ids if live else frozenset()) | appointment_ids,
+                expires_at=self.clock.now() + timedelta(minutes=self.settings.grant_ttl_minutes),
+                verified=verified or (live is not None and live.verified),
+            )
+            self._grants[session_id] = grant
+            return grant
 
     def covers(self, session_id: str, appointment_id: UUID) -> bool:
-        grant = self._live(session_id)
-        return grant is not None and appointment_id in grant.appointment_ids
+        with self._lock:
+            grant = self._live(session_id)
+            return grant is not None and appointment_id in grant.appointment_ids
 
-    def has_grant(self, session_id: str) -> bool:
-        return self._live(session_id) is not None
+    def has_verified_grant(self, session_id: str) -> bool:
+        with self._lock:
+            grant = self._live(session_id)
+            return grant is not None and grant.verified
 
     def _live(self, session_id: str) -> Grant | None:
         grant = self._grants.get(session_id)
@@ -100,29 +110,44 @@ class GrantStore:
 @dataclass
 class AttemptTracker:
     """Failed-verification limits. Per session: cumulative, then refused (R-37). Across sessions:
-    a progressive delay, never a refusal, and grant holders are exempt (R-107). No record is ever
-    locked, so guessing cannot deny a real patient access (A-02)."""
+    a progressive delay (capped, never a refusal) that sessions with a verified grant are exempt
+    from (R-107). No record is ever locked, so guessing cannot deny a real patient access (A-02).
+
+    An attempt is reserved before it runs and settled after, so several parallel guesses in one
+    session cannot all slip past the limit before the first failure is recorded.
+    """
 
     clock: Clock
     settings: Settings
     delay_step_seconds: float = 1.0
     max_delay_seconds: float = 30.0
     _session_failures: dict[str, int] = field(default_factory=dict)
+    _in_flight: dict[str, int] = field(default_factory=dict)
     _recent: deque[datetime] = field(default_factory=deque)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def ensure_session_open(self, session_id: str) -> None:
-        if self._session_failures.get(session_id, 0) >= self.settings.session_attempt_limit:
-            raise SessionBlockedError("too many failed verifications in this session")
+    def begin_attempt(self, session_id: str) -> None:
+        """Reserve one attempt, or refuse if failures plus attempts in progress hit the limit."""
+        with self._lock:
+            used = self._session_failures.get(session_id, 0) + self._in_flight.get(session_id, 0)
+            if used >= self.settings.session_attempt_limit:
+                raise SessionBlockedError("too many failed verifications in this session")
+            self._in_flight[session_id] = self._in_flight.get(session_id, 0) + 1
 
-    def record_failure(self, session_id: str) -> None:
-        self._session_failures[session_id] = self._session_failures.get(session_id, 0) + 1
-        self._recent.append(self.clock.now())
+    def end_attempt(self, session_id: str, *, failed: bool) -> None:
+        """Settle a reserved attempt. A success releases it; a failure counts, and never resets."""
+        with self._lock:
+            self._in_flight[session_id] -= 1
+            if failed:
+                self._session_failures[session_id] = self._session_failures.get(session_id, 0) + 1
+                self._recent.append(self.clock.now())
 
-    def delay_seconds(self, *, has_grant: bool) -> float:
-        if has_grant:
+    def delay_seconds(self, *, verified: bool) -> float:
+        if verified:
             return 0.0
-        cutoff = self.clock.now() - timedelta(seconds=60)
-        while self._recent and self._recent[0] <= cutoff:
-            self._recent.popleft()
-        excess = len(self._recent) - self.settings.global_failures_per_minute
+        with self._lock:
+            cutoff = self.clock.now() - timedelta(seconds=60)
+            while self._recent and self._recent[0] <= cutoff:
+                self._recent.popleft()
+            excess = len(self._recent) - self.settings.global_failures_per_minute
         return min(self.max_delay_seconds, max(0, excess) * self.delay_step_seconds)

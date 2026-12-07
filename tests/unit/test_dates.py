@@ -110,3 +110,26 @@ def test_a_day_of_month_that_never_comes_is_an_error() -> None:
 
 def test_the_31st_skips_months_that_lack_it() -> None:
     assert parse_when("the 31st", date(2026, 2, 2)).from_date == date(2026, 3, 31)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("before 14 December", (date(2026, 12, 14), date(2026, 12, 14), None)),
+        ("until 12/20", (date(2026, 12, 20), date(2026, 12, 20), None)),
+        ("after 14th", (date(2026, 12, 14), date(2026, 12, 14), None)),
+        ("from 14 dec", (date(2026, 12, 14), date(2026, 12, 14), None)),
+        ("before 11 on December 14", (date(2026, 12, 14), date(2026, 12, 14), time(11))),
+    ],
+)
+def test_a_day_number_after_before_or_after_is_a_date_not_a_time(
+    phrase: str, expected: tuple[date, date, time | None]
+) -> None:
+    result = parse_when(phrase, MONDAY)
+    assert (result.from_date, result.to_date, result.before) == expected
+
+
+@pytest.mark.parametrize("phrase", ["2026-02-30", "2026-13-01", "2026-00-10"])
+def test_an_impossible_iso_date_is_an_unclear_date_not_a_crash(phrase: str) -> None:
+    with pytest.raises(WhenError, match="not a real date"):
+        parse_when(phrase, MONDAY)

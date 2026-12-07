@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 
 from riverbend.agent.model import (
@@ -371,3 +372,101 @@ def test_a_model_failure_is_recorded_and_logged_with_its_details(
     assert "BadRequestError status=400 type=invalid_request_error request_id=req_9" in logged
     assert "Alex" not in logged
     assert "1990" not in logged
+
+
+# ----- failure paths of a commit and of tool calls ----------------------------------------
+
+
+class FlakyHttp:
+    """Delegates to the real in-process API but fails the next `drops` commits as unreachable,
+    after the server has already carried them out when `after_commit` is set."""
+
+    def __init__(self, inner: Any, drops: int, *, after_commit: bool) -> None:
+        self.inner, self.drops, self.after_commit = inner, drops, after_commit
+        self.commits: list[str | None] = []
+
+    def request(self, method: str, url: str, **kwargs: Any) -> Any:
+        is_commit = method in ("POST", "PATCH", "DELETE") and not kwargs.get("params")
+        is_commit = is_commit and "/appointments" in url and "lookup" not in url
+        if is_commit:
+            self.commits.append(kwargs.get("headers", {}).get("Idempotency-Key"))
+            if self.drops > 0:
+                self.drops -= 1
+                if self.after_commit:
+                    self.inner.request(
+                        method, url, **kwargs
+                    )  # the server did it, the reply was lost
+                raise httpx2.ConnectError("connection dropped")
+        return self.inner.request(method, url, **kwargs)
+
+
+def booking_script() -> list[Step]:
+    return [
+        call("find_slots", type="follow-up", when="tomorrow", next_range=False),
+        PREPARE,
+        say("Book it?"),
+        commit,
+        say("Done."),
+    ]
+
+
+def test_a_lost_commit_response_is_retried_with_the_same_key_and_books_once(
+    make_rig: MakeRig,
+) -> None:
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=1, after_commit=True)
+    rig.client.http = flaky  # type: ignore[assignment]  # a stand-in client that drops one reply
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    result = rig.last_tool_result()
+    assert result["done"] is True
+    assert re.fullmatch(r"[0-9A-Z]{4}-[0-9A-Z]{4}", result["confirmation_code"])
+    assert len(flaky.commits) == 2
+    assert flaky.commits[0] == flaky.commits[1]  # the same key, so the server did not act twice
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-8888"},
+    )
+    assert len(found.json()["appointments"]) == 1
+
+
+def test_two_lost_responses_say_the_outcome_is_unknown_and_never_rebook(make_rig: MakeRig) -> None:
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=2, after_commit=False)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    result = rig.last_tool_result()
+    assert result["code"] == "outcome_unknown"
+    assert "Do not make the change again" in result["next_step"]
+    assert rig.agent.state.pending is None
+    assert len(flaky.commits) == 2
+
+
+def test_a_type_error_inside_a_handler_is_a_defect_not_a_schema_mistake(
+    make_rig: MakeRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make_rig([call("get_clinic_info", topic="hours"), say("ok")])
+
+    def broken(self: Any, topic: str) -> None:
+        raise TypeError("a real bug inside the handler")
+
+    monkeypatch.setattr(type(rig.agent._box), "_get_clinic_info", broken)
+    with pytest.raises(TypeError, match="a real bug"):
+        rig.agent.handle("what are your hours?")
+
+
+def test_arguments_that_do_not_fit_the_tool_are_reported_to_the_model(make_rig: MakeRig) -> None:
+    rig = make_rig([call("get_clinic_info", wrong="x"), say("Let me try that again.")])
+    rig.agent.handle("hours?")
+    result = tool_results(rig.model.requests[-1]["messages"])[0]
+    assert result["code"] == "invalid_arguments"
+    assert "check the schema" in result["next_step"].lower()
+
+
+def test_a_prepared_action_never_outlives_the_default_verification_grant() -> None:
+    from riverbend.agent.state import PENDING_TTL_MINUTES
+    from riverbend.domain.config import Settings
+
+    assert Settings().grant_ttl_minutes >= PENDING_TTL_MINUTES  # R-31: no longer than the grant
