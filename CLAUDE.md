@@ -55,4 +55,4 @@ Chat with the agent: `make chat` (needs `ANTHROPIC_API_KEY` in `.env`; see `.env
 - Rules: `.claude/rules/` (engineering, testing, agent-and-prompts, api, docs-and-git)
 - Subagents (read-only, fed a diff file or named files, ≤7 blocker/major findings): `principal-engineer-reviewer` (code diffs), `qa-reviewer` (REQUIREMENTS to code to tests), `system-design-reviewer` (design docs, design phase only); `eval-runner` runs evals
 - Skills: `/verify`, `/assumption`, `/transcript`
-- Public repo: no secrets, no correspondence, no brief text (R-81). `.local/` is gitignored scratch.
+- Public repo: no secrets, no correspondence, no brief text, except the redacted exports in ai-threads/ (R-80, R-81). `.local/` is gitignored scratch.

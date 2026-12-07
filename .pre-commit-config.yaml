@@ -37,11 +37,14 @@ repos:
         name: secrets scan
         entry: uv run detect-secrets-hook --baseline .secrets.baseline
         language: system
-        exclude: ^(uv\.lock|\.secrets\.baseline)$
+        # ai-threads/ holds exported session logs, full of hashes that look like secrets; a test
+        # (tests/unit/test_ai_threads.py) checks those files for real ones instead.
+        exclude: ^(uv\.lock|\.secrets\.baseline|ai-threads/.*\.md)$
       - id: large-files
         name: no large files
         entry: uv run check-added-large-files --maxkb=500
         language: system
+        exclude: ^ai-threads/.*\.md$  # session exports are large by nature (kept under 50 MB each)
       - id: private-keys
         name: no private keys
         entry: uv run detect-private-key
