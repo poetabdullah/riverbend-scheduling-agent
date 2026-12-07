@@ -117,7 +117,9 @@ exclude_also = []  # default patterns only; domain pragmas are policed by check_
 # Modules that hold the business rules must be 100% line and branch covered (checked by
 # scripts/check_domain_coverage.py after `make test`). Modules not written yet are skipped.
 [tool.mutmut]
-source_paths = ["src/riverbend/domain/"]
+# The whole package is copied (the domain imports its siblings), but only the domain is mutated.
+source_paths = ["src/riverbend/"]
+only_mutate = ["src/riverbend/domain/*"]
 # The domain tests read the clinic's seed, and mutmut runs them from a copy of the tree.
 also_copy = ["data/"]
 # Only the tests that exercise the domain rules (the rest of tests/unit read the README, the docs
