@@ -65,8 +65,8 @@ def test_package_imports_from_the_wheel_not_the_source_tree(
 def test_cli_entrypoint_runs(venv_python: Path, tmp_path: Path) -> None:
     help_out = run(str(venv_python.parent / "riverbend"), "--help", cwd=tmp_path)
     assert "--api-url" in help_out.stdout
-    module_out = run(str(venv_python), "-I", "-m", "riverbend", cwd=tmp_path)
-    assert "not built yet" in module_out.stdout
+    module_out = run(str(venv_python), "-I", "-m", "riverbend", "--help", cwd=tmp_path)
+    assert "--model" in module_out.stdout
 
 
 @pytest.fixture

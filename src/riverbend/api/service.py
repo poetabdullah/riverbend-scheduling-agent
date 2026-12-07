@@ -19,8 +19,6 @@ from riverbend.domain.config import ClinicConfig, Settings
 from riverbend.domain.display import describe_hours, describe_slot
 from riverbend.domain.errors import (
     DomainError,
-    SlotUnavailableError,
-    TooManyUpcomingError,
     UnknownAppointmentTypeError,
 )
 from riverbend.domain.knowledge import match_plan
@@ -87,6 +85,7 @@ class Service:
         c = self.config
         return ClinicInfoOut(
             name=c.hospital_name,
+            time_zone=c.time_zone,
             phone=c.phone,
             address=c.address,
             directions=c.directions,
@@ -309,7 +308,7 @@ class Service:
         appointment_type = self.config.type_by_id(request.type)
         identity = PatientIdentity(name=request.name, date_of_birth=request.date_of_birth)
         check_session_bookings(uow.count_session_bookings(session_id), self.settings)
-        self._check_upcoming(uow, session_id, identity, now)
+        check_upcoming_limit(uow.find_by_patient_key(identity.key), now, self.settings)
         wanted = slot_for(self.config, request.type, request.start)
         nearby = uow.active_between(wanted.start, wanted.end)
         slot = check_slot(
@@ -404,22 +403,6 @@ class Service:
             return self.config.type_by_id(type_id).name
         except UnknownAppointmentTypeError:
             return type_id
-
-    def _check_upcoming(
-        self, uow: UnitOfWork, session_id: str, identity: PatientIdentity, now: datetime
-    ) -> None:
-        """Enforce the cap without revealing that a name and date of birth exists (A-19).
-
-        Only a session that already holds a grant on one of this patient's appointments is told
-        the real reason; anyone else gets the same answer as a full slot.
-        """
-        held = uow.find_by_patient_key(identity.key)
-        try:
-            check_upcoming_limit(held, now, self.settings)
-        except TooManyUpcomingError:
-            if any(self.grants.covers(session_id, a.id) for a in held):
-                raise
-            raise SlotUnavailableError("slot is full") from None
 
     def _unused_code(self, uow: UnitOfWork) -> str:
         for _ in range(10):

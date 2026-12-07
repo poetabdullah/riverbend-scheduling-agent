@@ -83,7 +83,13 @@ def from_domain(error: DomainError) -> ApiError:
     if isinstance(error, SessionBlockedError | SessionBookingLimitError):
         return ApiError(429, error.code, message, HANDOFF)
     if isinstance(error, TooManyUpcomingError):
-        return ApiError(409, error.code, message, HANDOFF)
+        return ApiError(
+            409,
+            error.code,
+            message,
+            "Tell the patient plainly they already have the maximum upcoming appointments, then "
+            "offer to cancel or reschedule one (after verification) or hand off to staff.",
+        )
     if isinstance(error, InvalidTransitionError | AppointmentStartedError):
         return ApiError(409, error.code, message, "Explain what state the appointment is in.")
     if isinstance(error, UnknownAppointmentTypeError):

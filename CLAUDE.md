@@ -16,7 +16,7 @@ make fmt | lint | typecheck | test | test-fast | build-smoke | lock-check   # si
 uv run pytest tests/unit/test_x.py -k name -n0   # targeted run while iterating
 make evals-live       # live model; costs money; manual only (asks first)
 ```
-Run command for the CLI: TODO until the CLI exists (keep README in sync). Test layers and gates: `docs/TESTING.md`.
+Chat with the agent: `make chat` (needs `ANTHROPIC_API_KEY` in `.env`; see `.env.example`). API alone: `make run-api`. Test layers and gates: `docs/TESTING.md`.
 
 ## Repo map (planned paths marked *)
 - `src/riverbend/domain/`* types and state transitions (AppointmentType, Slot, Appointment, PatientIdentity, ConfirmationCode)

@@ -28,7 +28,7 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 | `DELETE /appointments/{id}` | Cancel (a status change; the record is kept and the slot is freed). |
 | `POST /appointments/{id}/confirm` | The patient confirms they will attend. |
 | `GET /insurance?plan=` | `accepted`, `clarify` (near match, with candidates) or `not_listed`, plus the seed's notes. |
-| `GET /clinic-info` | Name, phone, address, directions, parking, transit, hours, closed dates and FAQ. |
+| `GET /clinic-info` | Name, time zone, phone, address, directions, parking, transit, hours, closed dates and FAQ. |
 | `POST /handoff` | Simulated staff handoff: returns a reference, the phone number and the hours. |
 
 ## Error codes
@@ -43,7 +43,7 @@ Run it: `make run-api` (serves on http://127.0.0.1:8000). The CLI starts it in-p
 | `type_change_not_allowed` | 409 | A reschedule must keep the type; cancel and book instead. |
 | `invalid_transition`, `appointment_in_past` | 409 | The state machine below, or the appointment has already started. |
 | `same_time` | 409 | Reschedule to the time it already has. |
-| `too_many_upcoming_appointments` | 409 | The patient holds the maximum upcoming appointments (3). Only a session that already holds a grant on that patient sees this; anyone else gets `slot_unavailable`. |
+| `too_many_upcoming_appointments` | 409 | The patient holds the maximum upcoming appointments (3). |
 | `idempotency_key_reused` | 409 | The `Idempotency-Key` was already used for a different request. |
 | `session_booking_limit` | 429 | The session made the maximum bookings (2). |
 | `session_blocked` | 429 | Three failed verifications in this session. The record is never locked. |

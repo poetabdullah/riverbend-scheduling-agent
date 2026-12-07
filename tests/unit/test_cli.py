@@ -1,5 +1,6 @@
 import pytest
 
+from riverbend import cli
 from riverbend.cli import build_parser, main
 
 
@@ -7,9 +8,16 @@ def test_help_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as info:
         build_parser().parse_args(["--help"])
     assert info.value.code == 0
-    assert "--api-url" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "--api-url" in out
+    assert "--model" in out
 
 
-def test_main_runs_without_arguments(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main([]) == 0
-    assert "not built yet" in capsys.readouterr().out
+def test_main_explains_a_missing_key_instead_of_crashing(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "load_dotenv", lambda: False)  # never read a real .env in a test
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    assert main([]) == 2
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().out
