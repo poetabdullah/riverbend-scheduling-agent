@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import io
-import subprocess
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 import check_conventions
 import check_domain_coverage
@@ -120,20 +117,10 @@ def test_push_guard_command(
 
 
 def test_mutation_command(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """With nothing to mutate it exits cleanly. The run itself (commands, kill rate, failure) is
+    covered in test_run_mutation.py with a stand-in for uv."""
     monkeypatch.setattr(run_mutation, "domain_modules", lambda: [])
     assert run_mutation.main() == 0
     assert "nothing to mutate" in capsys.readouterr().out
-    monkeypatch.setattr(run_mutation, "domain_modules", lambda: [Path("rules.py")])
-    monkeypatch.setattr(run_mutation, "OUTPUT", tmp_path / "out" / "mutation.txt")
-    calls: list[list[str]] = []
-
-    def fake_run(command: list[str], **_: Any) -> SimpleNamespace:
-        calls.append(command)
-        return SimpleNamespace(returncode=0, stdout="survivors: 2")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    assert run_mutation.main() == 0
-    assert [c[-2:] for c in calls] == [["mutmut", "run"], ["mutmut", "results"]]
-    assert (tmp_path / "out" / "mutation.txt").read_text(encoding="utf-8") == "survivors: 2"

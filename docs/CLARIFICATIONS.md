@@ -20,5 +20,5 @@ Points the assignment left open, as they were settled before building. [REQUIREM
 | C-14 | No medical advice, and emergencies are told to call 911. Stopping the normal flow on an emergency is accepted. |
 | C-15 | In-memory storage is fine; the seed data is loaded at startup and used as given. |
 | C-16 | The time format is our call. All times are in the hospital time zone from the seed, and the format is documented in the API docs. |
-| C-17 | JUnit XML and a coverage summary go in `test-results/`. No coverage threshold is set. |
+| C-17 | JUnit XML and a coverage summary go in `test-results/`. The reviewer set no coverage threshold; the project chose its own (90% overall, 100% on the domain rules, in `pyproject.toml`). |
 | C-18 | No language is preferred; Python is fine. |

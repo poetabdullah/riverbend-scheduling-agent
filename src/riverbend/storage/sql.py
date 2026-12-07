@@ -18,7 +18,7 @@ from riverbend.storage.models import (
     IdempotencyRow,
     PatientRow,
 )
-from riverbend.storage.repository import HistoryEntry, StoredResponse, UnitOfWork
+from riverbend.storage.repository import StoredResponse, UnitOfWork
 
 
 def _to_domain(row: AppointmentRow, patient: PatientRow) -> Appointment:
@@ -145,22 +145,16 @@ class SqlUnitOfWork:
         )
         return int(count or 0)
 
-    def history(self, appointment_id: UUID) -> list[HistoryEntry]:
-        rows = self._s.scalars(
-            select(AppointmentEventRow)
-            .where(AppointmentEventRow.appointment_id == str(appointment_id))
-            .order_by(AppointmentEventRow.id)
-        )
-        return [
-            HistoryEntry(
-                at=r.at,
-                event=r.event,
-                from_status=None if r.from_status is None else Status(r.from_status),
-                to_status=Status(r.to_status),
-                session_id=r.session_id,
+    def booked_by(self, appointment_id: UUID) -> str | None:
+        """The session that made the booking, from the append-only history."""
+        return self._s.scalar(
+            select(AppointmentEventRow.session_id)
+            .where(
+                AppointmentEventRow.appointment_id == str(appointment_id),
+                AppointmentEventRow.event == "booked",
             )
-            for r in rows
-        ]
+            .limit(1)
+        )
 
     def flag_of(self, appointment_id: UUID) -> str | None:
         return self._s.get_one(AppointmentRow, str(appointment_id)).flag

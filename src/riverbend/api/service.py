@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+import threading
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from uuid import UUID, uuid4
 
@@ -42,6 +43,7 @@ from riverbend.domain.verification import (
     new_handoff_reference,
     normalise_code,
     require_match,
+    session_fingerprint,
 )
 from riverbend.storage.repository import Store, StoredResponse, UnitOfWork
 
@@ -67,6 +69,26 @@ EARLIEST_BIRTH = date(1900, 1, 1)
 
 
 @dataclass
+class LookupAttempt:
+    """One reserved verification attempt. Releasing it is safe to do twice: the route releases it
+    if the request is cancelled at any point, and the lookup releases it when it finishes, so
+    whichever comes second must not count the attempt again (that would go past the limit)."""
+
+    session_id: str
+    _tracker: AttemptTracker
+    delay_seconds: float = 0.0
+    _released: bool = False
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def release(self, *, failed: bool) -> None:
+        with self._lock:
+            if self._released:
+                return
+            self._released = True
+        self._tracker.end_attempt(self.session_id, failed=failed)
+
+
+@dataclass
 class Service:
     config: ClinicConfig
     settings: Settings
@@ -74,7 +96,7 @@ class Service:
     clock: Clock
     grants: GrantStore
     attempts: AttemptTracker
-    sleep: Callable[[float], None]
+    sleep: Callable[[float], Awaitable[None]]
     # Where codes and references come from. Production keeps the CSPRNG; the offline replays hand
     # out the values a recording quoted, so a tool result and the reply that repeats it agree.
     code_source: Callable[[], str] = new_confirmation_code
@@ -146,23 +168,37 @@ class Service:
 
     # ----- verification ---------------------------------------------------
 
-    def lookup(self, session_id: str, request: LookupIn) -> LookupOut:
-        """Verify by code or by name plus date of birth, and issue a grant (R-32 to R-38)."""
+    # A lookup is three steps so that the delay under attack never holds a worker thread: reserve
+    # the attempt and learn the delay (quick, in memory), wait for it without blocking a thread
+    # (the route awaits `sleep`), then do the database work (a worker thread). R-37, R-107.
+
+    def begin_lookup(self, session_id: str) -> LookupAttempt:
+        """Reserve an attempt, or refuse if the session is used up. The attempt says how long to
+        hold the caller, and must be released exactly once, by whoever ends up holding it."""
         try:
             self.attempts.begin_attempt(session_id)
         except DomainError as error:
             raise from_domain(error) from error
+        attempt = LookupAttempt(session_id, self.attempts)
+        try:
+            attempt.delay_seconds = self.attempts.delay_seconds(
+                verified=self.grants.has_verified_grant(session_id)
+            )
+        except BaseException:
+            attempt.release(failed=False)  # nothing ran: give the reservation back
+            raise
+        return attempt
+
+    def finish_lookup(self, attempt: LookupAttempt, request: LookupIn) -> LookupOut:
+        """Verify by code or by name plus date of birth, and issue a grant (R-32 to R-38)."""
         failed = False
         try:
-            self.sleep(
-                self.attempts.delay_seconds(verified=self.grants.has_verified_grant(session_id))
-            )
-            return self._match(session_id, request)
+            return self._match(attempt.session_id, request)
         except ApiError:
             failed = True  # the one ApiError here is the identical not-found answer
             raise
         finally:
-            self.attempts.end_attempt(session_id, failed=failed)
+            attempt.release(failed=failed)
 
     def _match(self, session_id: str, request: LookupIn) -> LookupOut:
         with self.store.begin(write=False) as uow:
@@ -179,9 +215,16 @@ class Service:
                 found = require_match(matches)
             except DomainError:
                 raise not_found() from None
-            grant = self.grants.issue(session_id, frozenset(a.id for a in found), verified=True)
+            # Only proof that came from outside the session earns the exemption from slowing: a
+            # caller who books a throwaway slot and looks it up has proved nothing. (Session ids
+            # are chosen by the client, so a caller with two ids can still earn it; production
+            # would key on the client's address or device, A-02.)
+            earned = any(uow.booked_by(a.id) != session_id for a in found)
+            grant = self.grants.issue(session_id, frozenset(a.id for a in found), verified=earned)
             views = [self._view(uow, a) for a in found]
-        return LookupOut(appointments=views, grant_expires_at=grant.expires_at)
+        return LookupOut(
+            appointments=views, grant_expires_at=grant.expires_at.astimezone(self.config.zone)
+        )
 
     def get(self, session_id: str, appointment_id: UUID) -> AppointmentOut:
         self._require_grant(session_id, appointment_id)
@@ -249,7 +292,7 @@ class Service:
     def handoff(self, session_id: str, reason: str) -> HandoffOut:
         reference = self.reference_source()
         with self.store.begin(write=True) as uow:
-            uow.add_handoff(reference, session_id, reason, self.clock.now())
+            uow.add_handoff(reference, session_fingerprint(session_id), reason, self.clock.now())
         return HandoffOut(
             reference=reference,
             phone=self.config.phone,

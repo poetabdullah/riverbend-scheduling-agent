@@ -33,6 +33,7 @@ from riverbend.evals.scenario import Scenario, Seed, World
 from riverbend.storage.engine import MEMORY_URL
 
 # The simulated "now" for every eval: a Monday morning before the clinic opens.
+NO_MODEL_CALL = "no model call"
 SIMULATED_NOW = datetime.fromisoformat("2026-12-07T14:00:00+00:00")
 SESSION = "eval-session-0001"
 
@@ -78,6 +79,10 @@ class RunResult:
     @property
     def tool_names(self) -> list[str]:
         return [call.name for turn in self.turns for call in turn.tool_calls]
+
+
+async def _no_sleep(_seconds: float) -> None:
+    """Replays run on a fixed clock and never wait."""
 
 
 def load_config(seed_path: Path) -> ClinicConfig:
@@ -177,7 +182,7 @@ def run_scenario(
         clock=clock,
         settings=Settings(),
         seed_path=seed_path,
-        sleep=lambda _seconds: None,
+        sleep=_no_sleep,
         code_source=codes,
         reference_source=references,
     )
@@ -219,10 +224,12 @@ def record(
     recorder = RecordingModel(live_model)
     result = run_scenario(scenario, recorder, seed_path)
     type_ids = [t.id for t in load_config(seed_path).types]
+    # A scenario the deterministic safety layer answers never reaches the model, and its file
+    # says so rather than naming a model that was not used.
     cassette = Cassette(
         scenario.id,
-        "recorded",
-        model_id,
+        "recorded" if scenario.needs_model else NO_MODEL_CALL,
+        model_id if scenario.needs_model else "none",
         scenario.turns,
         stable_ids(recorder.replies),
         prompt_hash(),

@@ -4,10 +4,12 @@ R-55, R-105, R-135, R-143)."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import re
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,7 @@ from riverbend.agent.model import (
     call,
     say,
 )
+from riverbend.agent.tools import ToolBox, tool_definitions
 from tests.agent.conftest import SEED, Rig, pending_id, state_text, tool_results
 
 MakeRig = Callable[..., Rig]
@@ -290,7 +293,7 @@ def test_a_name_that_contains_instructions_never_reaches_the_state_summary(
     ]
     rig = make_rig(script)
     rig.agent.handle(f"a follow-up tomorrow for {evil}")
-    assert evil not in rig.agent.state.summary()
+    assert evil not in rig.agent.state.summary(rig.clock.now())
     assert all(evil not in state_text(r) for r in rig.model.requests)
 
 
@@ -377,12 +380,22 @@ def test_a_model_failure_is_recorded_and_logged_with_its_details(
 # ----- failure paths of a commit and of tool calls ----------------------------------------
 
 
-class FlakyHttp:
-    """Delegates to the real in-process API but fails the next `drops` commits as unreachable,
-    after the server has already carried them out when `after_commit` is set."""
+SERVER_FAILURE = {
+    "code": "internal_error",
+    "message": "Something went wrong on our side.",
+    "next_step": "Apologise and offer to hand the patient to clinic staff.",
+}
 
-    def __init__(self, inner: Any, drops: int, *, after_commit: bool) -> None:
-        self.inner, self.drops, self.after_commit = inner, drops, after_commit
+
+class FlakyHttp:
+    """Delegates to the real in-process API but fails the next `drops` commits: as unreachable, or
+    (with `status`) as an answer from a server that failed; after the server has already carried
+    the change out when `after_commit` is set."""
+
+    def __init__(
+        self, inner: Any, drops: int, *, after_commit: bool, status: int | None = None
+    ) -> None:
+        self.inner, self.drops, self.after_commit, self.status = inner, drops, after_commit, status
         self.commits: list[str | None] = []
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:
@@ -396,6 +409,8 @@ class FlakyHttp:
                     self.inner.request(
                         method, url, **kwargs
                     )  # the server did it, the reply was lost
+                if self.status is not None:
+                    return httpx2.Response(self.status, json=SERVER_FAILURE)
                 raise httpx2.ConnectError("connection dropped")
         return self.inner.request(method, url, **kwargs)
 
@@ -444,15 +459,61 @@ def test_two_lost_responses_say_the_outcome_is_unknown_and_never_rebook(make_rig
     assert len(flaky.commits) == 2
 
 
+def test_a_server_error_after_the_write_is_retried_with_the_same_key_and_books_once(
+    make_rig: MakeRig,
+) -> None:
+    """A 500 can follow a write that was already committed, so it is as uncertain as a lost
+    connection: retry once with the same key rather than re-prepare under a new one."""
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=1, after_commit=True, status=500)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    assert rig.last_tool_result()["done"] is True
+    assert len(flaky.commits) == 2
+    assert flaky.commits[0] == flaky.commits[1]
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-8888"},
+    )
+    assert len(found.json()["appointments"]) == 1
+
+
+def test_two_server_errors_say_the_outcome_is_unknown_and_never_rebook(make_rig: MakeRig) -> None:
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=2, after_commit=True, status=503)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    result = rig.last_tool_result()
+    assert result["code"] == "outcome_unknown"
+    assert "Do not make the change again" in result["next_step"]
+    assert len(flaky.commits) == 2
+    assert flaky.commits[0] == flaky.commits[1]
+
+
+def test_a_refusal_is_not_retried(make_rig: MakeRig) -> None:
+    """A 4xx means the change was not made, so there is nothing to repeat."""
+    rig = make_rig(booking_script())
+    flaky = FlakyHttp(rig.http, drops=2, after_commit=False, status=409)
+    rig.client.http = flaky  # type: ignore[assignment]
+    rig.agent.handle("a follow-up tomorrow, Alex Doe, born 2 January 1990")
+    rig.agent.handle("yes")
+    assert rig.last_tool_result()["code"] == "internal_error"  # the stand-in's body, passed on
+    assert len(flaky.commits) == 1
+    assert rig.agent.state.pending is None
+
+
 def test_a_type_error_inside_a_handler_is_a_defect_not_a_schema_mistake(
     make_rig: MakeRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig = make_rig([call("get_clinic_info", topic="hours"), say("ok")])
 
-    def broken(self: Any, topic: str) -> None:
+    def broken(topic: str) -> None:
         raise TypeError("a real bug inside the handler")
 
-    monkeypatch.setattr(type(rig.agent._box), "_get_clinic_info", broken)
+    monkeypatch.setitem(rig.agent._box._handlers, "get_clinic_info", broken)
     with pytest.raises(TypeError, match="a real bug"):
         rig.agent.handle("what are your hours?")
 
@@ -465,11 +526,147 @@ def test_arguments_that_do_not_fit_the_tool_are_reported_to_the_model(make_rig: 
     assert "check the schema" in result["next_step"].lower()
 
 
-def test_a_prepared_action_never_outlives_the_default_verification_grant() -> None:
-    from riverbend.agent.state import PENDING_TTL_MINUTES
+# ----- how long a prepared change waits, and when a verification ends (R-31) ------------------
+
+
+def waiting_booking_script(last: Step) -> list[Step]:
+    return [
+        call("find_slots", type="follow-up", when="tomorrow", next_range=False),
+        PREPARE,
+        say("Book it?"),
+        commit,
+        last,
+    ]
+
+
+def test_a_prepared_booking_expires_after_the_configured_wait(make_rig: MakeRig) -> None:
+    rig = make_rig(
+        waiting_booking_script(say("That took too long; shall we start again?")),
+        pending_ttl_minutes=2,
+    )
+    rig.agent.handle("a follow-up tomorrow for Alex Doe, born 2 January 1990")
+    pending = rig.agent.state.pending
+    assert pending is not None
+    assert pending.expires_at == pending.prepared_at + timedelta(minutes=2)
+    rig.clock.advance(minutes=3)
+    rig.agent.handle("yes")
+    refused = last_result(rig)
+    assert refused["code"] == "commit_refused"
+    assert "expired" in refused["message"]
+    assert rig.agent.state.pending is None
+
+
+def test_a_yes_inside_the_wait_still_books(make_rig: MakeRig) -> None:
+    rig = make_rig(waiting_booking_script(say("Booked.")), pending_ttl_minutes=2)
+    rig.agent.handle("a follow-up tomorrow for Alex Doe, born 2 January 1990")
+    rig.clock.advance(minutes=1, seconds=59)
+    rig.agent.handle("yes")
+    assert rig.last_tool_result()["done"] is True
+
+
+def cancel_script(then: Step) -> list[Step]:
+    return [VERIFY, call("prepare_cancel", appointment="a1"), say("Cancel it?"), commit, then]
+
+
+def test_a_change_to_an_appointment_never_outlives_the_verification_it_relies_on(
+    make_rig: MakeRig,
+) -> None:
     from riverbend.domain.config import Settings
 
-    assert Settings().grant_ttl_minutes >= PENDING_TTL_MINUTES  # R-31: no longer than the grant
+    rig = make_rig(
+        cancel_script(say("Please verify again.")), settings=Settings(grant_ttl_minutes=5)
+    )
+    seed_appointment(rig)
+    rig.agent.handle("cancel it; Alex Doe, 2 January 1990")
+    pending, state = rig.agent.state.pending, rig.agent.state
+    assert pending is not None
+    assert state.grant_expires_at == rig.clock.now() + timedelta(minutes=5)
+    assert pending.expires_at == state.grant_expires_at  # 5 minutes, not the 10-minute wait
+    rig.clock.advance(minutes=6)
+    rig.agent.handle("yes")
+    assert "expired" in last_result(rig)["message"]
+
+
+def test_a_booking_does_not_depend_on_a_verification(make_rig: MakeRig) -> None:
+    from riverbend.domain.config import Settings
+
+    script: list[Step] = [VERIFY, say("Hello."), *waiting_booking_script(say("Booked."))[:3]]
+    rig = make_rig(script, settings=Settings(grant_ttl_minutes=5))
+    rig.agent.handle("hello; Alex Doe, 2 January 1990")
+    rig.agent.handle("a follow-up tomorrow for Alex Doe, born 2 January 1990")
+    pending = rig.agent.state.pending
+    assert pending is not None
+    assert pending.expires_at == pending.prepared_at + timedelta(minutes=10)
+
+
+def test_an_expired_verification_is_reported_as_expired_not_as_wrong_details(
+    make_rig: MakeRig,
+) -> None:
+    script: list[Step] = [
+        VERIFY,
+        say("You are verified."),
+        call("prepare_cancel", appointment="a1"),
+        say("Please tell me your details again so I can verify you."),
+    ]
+    rig = make_rig(script)
+    seed_appointment(rig)
+    rig.agent.handle("what do I have? Alex Doe, 2 January 1990")
+    assert "Verified. Appointments" in rig.agent.state.summary(rig.clock.now())
+    rig.clock.advance(minutes=16)  # the default verification lasts 15
+    assert "Verification has expired" in rig.agent.state.summary(rig.clock.now())
+    rig.agent.handle("cancel it")
+    result = last_result(rig)
+    assert result["code"] == "verification_expired"
+    assert "verify_patient" in result["next_step"]
+    assert rig.agent.state.pending is None
+    assert "Verification has expired" in state_text(rig.model.requests[-1])
+
+
+@pytest.mark.parametrize("tool", ["prepare_confirm", "prepare_reschedule"])
+def test_every_change_to_an_appointment_needs_a_live_verification(
+    make_rig: MakeRig, tool: str
+) -> None:
+    """The guard is in all three prepares; cancel is covered above."""
+    arguments = {"appointment": "a1"} | ({"slot": "s1"} if tool == "prepare_reschedule" else {})
+    script: list[Step] = [
+        VERIFY,
+        call("find_slots", type="follow-up", when="Friday 18 December", next_range=False),
+        say("Verified, and here are some times."),
+        call(tool, **arguments),
+        say("Please tell me your details again."),
+    ]
+    rig = make_rig(script)
+    before = seed_appointment(rig)["appointment"]["start"]
+    rig.agent.handle("what do I have, and what is open Friday? Alex Doe, 2 January 1990")
+    rig.clock.advance(minutes=16)
+    rig.agent.handle("change it")
+    result = last_result(rig)
+    assert result["code"] == "verification_expired"
+    assert "verify_patient" in result["next_step"]
+    assert rig.agent.state.pending is None
+    found = rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-6666"},
+    ).json()["appointments"]
+    assert [a["start"] for a in found] == [before]  # nothing was changed
+
+
+def test_verifying_again_starts_a_new_verification(make_rig: MakeRig) -> None:
+    script: list[Step] = [
+        VERIFY,
+        say("Verified."),
+        VERIFY,
+        call("prepare_cancel", appointment="a1"),
+        say("Cancel it?"),
+    ]
+    rig = make_rig(script)
+    seed_appointment(rig)
+    rig.agent.handle("what do I have? Alex Doe, 2 January 1990")
+    rig.clock.advance(minutes=16)
+    rig.agent.handle("cancel it; Alex Doe, 2 January 1990")
+    assert rig.agent.state.pending is not None
+    assert not rig.agent.state.verification_expired(rig.clock.now())
 
 
 # ----- several appointments: the patient's own words must name the one (R-22) -----------------
@@ -714,6 +911,97 @@ def test_the_state_block_says_to_ask_and_then_what_the_patient_named(make_rig: M
     rig = make_rig([VERIFY, say("Which one?"), say("Okay.")])
     two_appointments(rig)
     rig.agent.handle("cancel; Alex Doe, 2 January 1990")
-    assert "several appointments (a1, a2): ask which one they mean" in rig.agent.state.summary()
+    assert "several appointments (a1, a2): ask which one they mean" in rig.agent.state.summary(
+        rig.clock.now()
+    )
     rig.agent.handle("the Tuesday one")
-    assert "their words point to a1" in rig.agent.state.summary()
+    assert "their words point to a1" in rig.agent.state.summary(rig.clock.now())
+
+
+# ----- the model can call only the ten defined tools (R-134) --------------------------------------
+
+DEFINED = {t["name"] for t in tool_definitions(["follow-up"])}
+NOT_TOOLS = sorted(
+    ({*dir(ToolBox), *(name.lstrip("_") for name in dir(ToolBox))} - DEFINED) | {"_find_slots", ""}
+)
+
+
+def test_every_defined_tool_has_a_handler_that_takes_exactly_its_schema_arguments(
+    make_rig: MakeRig,
+) -> None:
+    box = make_rig([]).agent._box
+    assert set(box._handlers) == DEFINED
+    for definition in tool_definitions(["follow-up"]):
+        parameters = set(inspect.signature(box._handlers[definition["name"]]).parameters)
+        assert parameters == set(definition["input_schema"]["properties"]), definition["name"]
+
+
+@pytest.mark.parametrize("name", NOT_TOOLS)
+def test_a_name_that_is_not_a_tool_reaches_nothing(make_rig: MakeRig, name: str) -> None:
+    """The model picks the tool name. A private helper, a field or a special method must not be
+    callable by naming it, whatever arguments come with it."""
+    rig = make_rig([])
+    box = rig.agent._box
+    before = (dict(rig.agent.state.slots), rig.agent.state.pending, len(rig.agent.events.events))
+    result = box.execute(name, {"handle": "s1", "slot": "s1", "reason": "x"})
+    assert result.is_error
+    assert result.content["code"] == "unknown_tool"
+    assert (dict(rig.agent.state.slots), rig.agent.state.pending) == before[:2]
+    assert len(rig.agent.events.events) == before[2]
+
+
+# ----- the commit tool refuses on its own, behind the orchestrator's gate (R-31, R-106) --------
+
+
+def prepared_booking(make_rig: MakeRig) -> tuple[Rig, str]:
+    rig = make_rig(
+        [
+            call("find_slots", type="follow-up", when="tomorrow", next_range=False),
+            PREPARE,
+            say("Book it?"),
+        ]
+    )
+    rig.agent.handle("a follow-up tomorrow for Alex Doe, born 2 January 1990")
+    pending = rig.agent.state.pending
+    assert pending is not None
+    return rig, pending.pending_id
+
+
+def committed(rig: Rig, pending: str) -> dict[str, Any]:
+    return rig.agent._box.execute("commit_pending", {"pending_id": pending}).content
+
+
+def test_the_commit_tool_refuses_when_nothing_is_pending(make_rig: MakeRig) -> None:
+    rig = make_rig([])
+    refused = committed(rig, "0123456789ab")
+    assert (refused["code"], refused["message"]) == ("commit_refused", "There is nothing pending.")
+
+
+def test_the_commit_tool_refuses_a_pending_id_that_is_not_the_current_one(
+    make_rig: MakeRig,
+) -> None:
+    rig, _ = prepared_booking(make_rig)
+    assert "not the current one" in committed(rig, "ffffffffffff")["message"]
+    assert rig.agent.state.pending is not None  # the real one is untouched
+
+
+def test_the_commit_tool_refuses_in_the_same_turn_as_the_prepare(make_rig: MakeRig) -> None:
+    rig, pending = prepared_booking(make_rig)
+    assert "has not answered the read-back yet" in committed(rig, pending)["message"]
+
+
+def test_the_commit_tool_refuses_without_a_clear_yes_even_if_the_gate_was_skipped(
+    make_rig: MakeRig,
+) -> None:
+    """A later turn exists, but nothing marked it a yes: the tool itself says no."""
+    rig, pending = prepared_booking(make_rig)
+    rig.agent.state.turn += 1
+    assert rig.agent.state.commit_allowed is False
+    refused = committed(rig, pending)
+    assert refused["code"] == "commit_refused"
+    assert "not a clear yes" in refused["message"]
+    assert not rig.http.post(
+        "/appointment-lookup",
+        json={"name": "Alex Doe", "date_of_birth": "1990-01-02"},
+        headers={"X-Session-Id": "peek-session-8888"},
+    ).is_success  # nothing was booked

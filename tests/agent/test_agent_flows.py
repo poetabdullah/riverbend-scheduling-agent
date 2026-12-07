@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable
 from typing import Any
@@ -487,7 +488,7 @@ def test_the_state_summary_reports_today_and_the_pending_action(make_rig: MakeRi
     first = state_text(rig.model.requests[0])
     assert "Today is Monday 7 December 2026 (MST)" in first
     assert "Nothing pending." in first
-    final = rig.agent.state.summary()
+    final = rig.agent.state.summary(rig.clock.now())
     assert "awaiting the patient's yes" in final
     assert "Slots offered: s1" in final
 
@@ -539,6 +540,41 @@ def test_a_long_reply_is_counted_against_the_target_and_nothing_more(make_rig: M
     over = [e for e in rig.agent.events.events if e["event"] == "reply_length_over_target"]
     assert [e["sentences"] for e in over] == [4]  # three sentences is on target
     assert rig.agent.events.names() == ["reply_length_over_target"]
+
+
+def test_logs_carry_a_fingerprint_of_the_session_never_the_id(
+    make_rig: MakeRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    from riverbend.domain.verification import session_fingerprint
+
+    session = "agent-session-bearer-4242"
+    rig = make_rig([say("- one\n- two"), say("Hello.")], session=session)
+    with caplog.at_level(logging.DEBUG):  # every logger, so a new log line cannot leak it either
+        rig.agent.handle("what days are open?")
+        rig.agent.handle("hi")
+        rig.agent.close()
+    assert rig.agent.events.events[0]["session"] == session_fingerprint(session)
+    assert session_fingerprint(session) in caplog.text
+    assert session not in caplog.text
+
+
+def test_a_date_that_has_passed_is_put_to_the_patient_as_a_question(make_rig: MakeRig) -> None:
+    script = [
+        call("find_slots", type="follow-up", when="December 1", next_range=False),
+        say("December 1 has passed; do you mean 1 December 2027?"),
+        call("find_slots", type="follow-up", when="2027-12-01", next_range=False),
+        say("That is beyond what I can book."),
+    ]
+    rig = make_rig(script)
+    rig.agent.handle("a follow-up on December 1")
+    asked = tool_results(rig.model.requests[-1]["messages"])[-1]
+    assert asked["code"] == "unclear_date"
+    assert "whether they mean 1 December 2027" in asked["message"]
+    assert "when='2027-12-01'" in asked["message"]
+    assert rig.agent.state.slots == {}  # nothing was searched on a guess
+    rig.agent.handle("yes, next year")
+    retried = tool_results(rig.model.requests[-1]["messages"])[-1]
+    assert retried.get("code") != "unclear_date"  # the explicit date was understood
 
 
 def test_a_model_failure_apologises_and_the_conversation_continues(make_rig: MakeRig) -> None:

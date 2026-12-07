@@ -13,7 +13,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from riverbend.agent.client import ApiClient, ApiProblem
@@ -27,7 +27,7 @@ from riverbend.agent.events import (
     redact,
 )
 from riverbend.agent.state import (
-    PENDING_TTL_MINUTES,
+    DEFAULT_PENDING_TTL_MINUTES,
     AppointmentRef,
     ConversationState,
     Pending,
@@ -35,6 +35,8 @@ from riverbend.agent.state import (
     SlotRef,
 )
 from riverbend.clock import Clock
+
+SERVER_ERROR = 500  # an HTTP status from here up is the server's failure, not a refusal
 
 CLINIC_TOPICS = (
     "hours", "address", "directions", "parking", "phone", "public_transit", "faq",
@@ -257,12 +259,28 @@ class ToolBox:
     state: ConversationState
     clock: Clock
     events: EventLog
-    type_names: dict[str, str]
-    sleep: Callable[[float], None] = time.sleep
+    pending_ttl: timedelta = timedelta(minutes=DEFAULT_PENDING_TTL_MINUTES)
     trace: list[ToolTrace] = field(default_factory=list)
+    _handlers: dict[str, Callable[..., ToolResult]] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        # The tools the model may call, by name. Only these are reachable from a tool call: the
+        # model chooses the name, so it must never select a private helper.
+        self._handlers = {
+            "get_clinic_info": self._get_clinic_info,
+            "check_insurance": self._check_insurance,
+            "find_slots": self._find_slots,
+            "verify_patient": self._verify_patient,
+            "prepare_booking": self._prepare_booking,
+            "prepare_reschedule": self._prepare_reschedule,
+            "prepare_cancel": self._prepare_cancel,
+            "prepare_confirm": self._prepare_confirm,
+            "commit_pending": self._commit_pending,
+            "request_handoff": self._request_handoff,
+        }
 
     def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
-        handler = getattr(self, f"_{name}", None)
+        handler = self._handlers.get(name)
         started = time.perf_counter()
         if handler is None:
             result = _error("unknown_tool", f"There is no tool named {name}.", "Use a listed tool.")
@@ -387,13 +405,13 @@ class ToolBox:
             body: dict[str, Any] = {"code": code}
         elif method == "identity" and name and date_of_birth:
             body = {"name": name, "date_of_birth": date_of_birth}
-            self.state.identity = {"name": name, "date_of_birth": date_of_birth}
         else:
             return _error(
                 "invalid_arguments", "That method needs its details.", "Ask the patient for them."
             )
         result = self.client.lookup(body)
         self.state.verified = True
+        self.state.grant_expires_at = datetime.fromisoformat(result["grant_expires_at"])
         shown = []
         for item in result["appointments"]:
             ref = self._remember(item)
@@ -446,6 +464,11 @@ class ToolBox:
             json.dumps({"action": action, "ref": ref, "body": body}, sort_keys=True).encode()
         ).hexdigest()
         self.state.prepares += 1
+        now = self.clock.now()
+        expires_at = now + self.pending_ttl
+        if self.state.grant_expires_at is not None and ref:
+            # A change to an existing appointment relies on the verification, so it ends with it.
+            expires_at = min(expires_at, self.state.grant_expires_at)
         pending = Pending(
             action=action,
             method=method,
@@ -454,7 +477,8 @@ class ToolBox:
             payload_hash=digest,
             read_back=read_back,
             prepared_turn=self.state.turn,
-            prepared_at=self.clock.now(),
+            prepared_at=now,
+            expires_at=expires_at,
             idempotency_key=f"{digest[:32]}-{self.state.prepares}",
         )
         self.state.pending = pending
@@ -494,7 +518,6 @@ class ToolBox:
                 "That slot was found for another type.",
                 "Call find_slots for this type.",
             )
-        self.state.identity = {"name": name, "date_of_birth": date_of_birth}
         body = {"type": type, "start": chosen.start, "name": name, "date_of_birth": date_of_birth}
         return self._prepare(
             "booking", "POST", "/appointments", body, detail=_dob_detail(date_of_birth)
@@ -524,10 +547,24 @@ class ToolBox:
             "your turn.",
         )
 
+    def _verification_ran_out(self) -> ToolResult | None:
+        """The API would answer an expired verification with its usual "not found", which says
+        nothing useful; the agent knows when it ends and asks to verify again instead."""
+        if not self.state.verification_expired(self.clock.now()):
+            return None
+        return _error(
+            "verification_expired",
+            "The patient's verification has run out.",
+            "Ask for their name and date of birth, or the confirmation code, and call "
+            "verify_patient again before preparing the change.",
+        )
+
     def _prepare_reschedule(self, appointment: str, slot: str) -> ToolResult:
         current, chosen = self.state.appointments.get(appointment), self._slot(slot)
         if current is None:
             return self._unknown_handle("appointment", appointment)
+        if (expired := self._verification_ran_out()) is not None:
+            return expired
         if (blocked := self._which_appointment(appointment)) is not None:
             return blocked
         if chosen is None:
@@ -540,6 +577,8 @@ class ToolBox:
         current = self.state.appointments.get(appointment)
         if current is None:
             return self._unknown_handle("appointment", appointment)
+        if (expired := self._verification_ran_out()) is not None:
+            return expired
         if (blocked := self._which_appointment(appointment)) is not None:
             return blocked
         return self._prepare(
@@ -550,6 +589,8 @@ class ToolBox:
         current = self.state.appointments.get(appointment)
         if current is None:
             return self._unknown_handle("appointment", appointment)
+        if (expired := self._verification_ran_out()) is not None:
+            return expired
         if (blocked := self._which_appointment(appointment)) is not None:
             return blocked
         path = f"/appointments/{current.id}/confirm"
@@ -560,11 +601,12 @@ class ToolBox:
     def _refusal(self, why: str, next_step: str) -> ToolResult:
         return _error("commit_refused", why, next_step)
 
-    def _commit_once_more_if_unreachable(self, pending: Pending) -> dict[str, Any]:
-        """Send the commit. If the connection fails the change may or may not have happened, so
-        retry once with the same idempotency key (a repeat returns the first result instead of
-        acting twice). A second failure leaves the outcome unknown and says so, so the patient is
-        never told the system is down when a booking may exist, and is not asked to book again."""
+    def _commit_with_one_retry(self, pending: Pending) -> dict[str, Any]:
+        """Send the commit. If the connection fails, or the server answers with an error of its
+        own (5xx), the change may or may not have happened, so retry once with the same
+        idempotency key (a repeat returns the first result instead of acting twice). A second
+        failure leaves the outcome unknown and says so, so the patient is never told the system
+        is down when a booking may exist, and is not asked to book again."""
         for attempt in (1, 2):
             try:
                 return self.client.change(
@@ -575,7 +617,7 @@ class ToolBox:
                     key=pending.idempotency_key,
                 )
             except ApiProblem as problem:
-                if problem.code != "api_unreachable":
+                if problem.status < SERVER_ERROR:  # a refusal: the change was not made
                     self.state.pending = None
                     raise
                 if attempt == 2:
@@ -583,7 +625,7 @@ class ToolBox:
                     raise ApiProblem(
                         503,
                         "outcome_unknown",
-                        "The connection failed, so it is not known whether the change was made.",
+                        "The request failed, so it is not known whether the change was made.",
                         "Do not make the change again. Tell the patient, and offer to check "
                         "their appointment by looking it up, or a staff handoff.",
                     ) from problem
@@ -607,13 +649,13 @@ class ToolBox:
                 "The patient's reply was not a clear yes.",
                 "Ask them again; prepare again if needed.",
             )
-        if self.clock.now() - pending.prepared_at > timedelta(minutes=PENDING_TTL_MINUTES):
+        if self.clock.now() > pending.expires_at:
             self.state.pending = None
             return self._refusal(
                 "The prepared action expired.",
                 "Verify again if needed, then prepare and read back again.",
             )
-        result = self._commit_once_more_if_unreachable(pending)
+        result = self._commit_with_one_retry(pending)
         self.state.pending = None
         self.state.flow = None
         self.events.record(FLOW_COMPLETED, self.state.session_id, flow=pending.action)

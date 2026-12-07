@@ -12,13 +12,14 @@ from uuid import UUID
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, select
+from sqlalchemy.orm import Session
 
 from riverbend.api.errors import ApiError
 from riverbend.api.schemas import BookIn
 from riverbend.domain.config import Settings
 from riverbend.storage.engine import MEMORY_URL, file_url, make_engine, migrate
-from riverbend.storage.models import Base, UtcDateTime
+from riverbend.storage.models import AppointmentEventRow, Base, UtcDateTime
 from tests.contract.conftest import SEED, START_OF_WEEK, Api, MutableClock
 
 MakeApi = Callable[..., Api]
@@ -80,12 +81,17 @@ def test_every_state_change_is_recorded_with_a_timestamp(api: Api) -> None:
     api.client.patch(url, json={"start": slots[3]["start"]}, headers=headers)
     api.clock.advance(minutes=4)
     api.client.delete(url, headers=headers)
-    with api.app.state.service.store.begin(write=False) as uow:
-        history = uow.history(UUID(booked["appointment"]["id"]))
+    with Session(api.app.state.engine) as db:
+        history = db.scalars(
+            select(AppointmentEventRow)
+            .where(AppointmentEventRow.appointment_id == booked["appointment"]["id"])
+            .order_by(AppointmentEventRow.id)
+        ).all()
     assert [h.event for h in history] == ["booked", "confirmed", "rescheduled", "cancelled"]
-    assert [h.to_status.value for h in history] == ["booked", "confirmed", "booked", "cancelled"]
+    assert [h.to_status for h in history] == ["booked", "confirmed", "booked", "cancelled"]
     assert [h.at for h in history] == sorted({h.at for h in history})
     assert history[0].at == START_OF_WEEK
+    assert {h.session_id for h in history} == {"session-one-aaaa"}
 
 
 def test_a_returning_patient_links_across_visits(api: Api) -> None:

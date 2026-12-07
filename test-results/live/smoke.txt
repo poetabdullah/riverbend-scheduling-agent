@@ -1,4 +1,4 @@
-credentials: ANTHROPIC_API_KEY from .env: length 108, starts with sk-ant-, no stray characters
+note: restored on 7 December 2026 from the output the live run of that day printed (the original file was overwritten by mistake). The first line, which printed the key's length and prefix, was removed.
 model id: claude-sonnet-5-5
 
 turn 1

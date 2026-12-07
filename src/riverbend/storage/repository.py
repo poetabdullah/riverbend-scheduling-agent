@@ -8,7 +8,7 @@ from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
-from riverbend.domain.types import Appointment, Status
+from riverbend.domain.types import Appointment
 
 
 @dataclass(frozen=True)
@@ -16,15 +16,6 @@ class StoredResponse:
     payload_hash: str
     status_code: int
     body: str
-
-
-@dataclass(frozen=True)
-class HistoryEntry:
-    at: datetime
-    event: str
-    from_status: Status | None
-    to_status: Status
-    session_id: str
 
 
 class UnitOfWork(Protocol):
@@ -42,7 +33,7 @@ class UnitOfWork(Protocol):
         self, appointment: Appointment, event: str, session_id: str, now: datetime
     ) -> None: ...
     def count_session_bookings(self, session_id: str) -> int: ...
-    def history(self, appointment_id: UUID) -> list[HistoryEntry]: ...
+    def booked_by(self, appointment_id: UUID) -> str | None: ...
     def flag_of(self, appointment_id: UUID) -> str | None: ...
     def set_flag(self, appointment_id: UUID, reason: str | None) -> None: ...
     def get_idempotent(self, session_id: str, key: str) -> StoredResponse | None: ...

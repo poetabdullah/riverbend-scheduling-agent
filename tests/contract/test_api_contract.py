@@ -15,12 +15,18 @@ from riverbend.storage.engine import MEMORY_URL
 
 SNAPSHOT = Path(__file__).parent / "openapi.snapshot.json"
 SEED = Path(__file__).resolve().parents[2] / "data" / "seed.json"
+
+
+async def no_sleep(_seconds: float) -> None:
+    """The verification delay, skipped: the fuzzer sends many failing lookups."""
+
+
 app = create_app(
     db_url=MEMORY_URL,
     clock=FixedClock(datetime.fromisoformat("2026-12-07T14:00:00+00:00")),
     settings=Settings(),
     seed_path=SEED,
-    sleep=lambda _seconds: None,
+    sleep=no_sleep,
 )
 schema = schemathesis.openapi.from_asgi("/openapi.json", app)
 

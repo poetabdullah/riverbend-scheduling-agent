@@ -140,6 +140,9 @@ def test_the_default_rules_the_readme_states_are_the_ones_in_the_code() -> None:
         ("GLOBAL_FAILURES_PER_MINUTE", settings.global_failures_per_minute),
     ):
         assert table[name] == str(field), name
+    from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES
+
+    assert table["PENDING_TTL_MINUTES"] == str(DEFAULT_PENDING_TTL_MINUTES)  # an agent setting
 
 
 def test_the_error_messages_the_readme_quotes_are_the_ones_the_cli_prints(tmp_path: Path) -> None:

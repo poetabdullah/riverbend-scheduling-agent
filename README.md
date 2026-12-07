@@ -21,7 +21,7 @@ A patient-facing text assistant for the outpatient scheduling desk of Riverbend 
 | Ask about **insurance** | Answered from the clinic's accepted-plans list; a plan that is not on it is not accepted, and a near match gets a clarifying question. |
 | Ask about the **clinic** | Hours, address, directions, parking, phone number, public transit and common questions, from the clinic's own data. |
 
-**What it will not do.** It gives no medical advice. It tells anyone describing an emergency to call 911 (and anyone describing self-harm to call 988) before doing anything else. It never offers a time the scheduling system did not return, never states a fact the clinic data does not contain (it says it does not know and offers a staff handoff), never reveals whether a person is a patient, and never changes an appointment without a read-back and a clear yes.
+**What it will not do.** It gives no medical advice. It tells anyone describing an emergency to call 911 (and anyone describing self-harm to call 988) before doing anything else. It never offers a time the scheduling system did not return, never states a fact the clinic data does not contain (it says it does not know and offers a staff handoff), never reveals whether a person is a patient (one known exception: asking to book for a name and date of birth that already hold the maximum number of appointments says so, A-19), and never changes an appointment without a clear yes to the change it prepared. The yes is enforced in code; reading the details back first is a rule in the system prompt that the evals check, not something code can force.
 
 **The clinic's facts** (all from [data/seed.json](data/seed.json); the code never hard-codes them, and a test fails if this section drifts from the file)
 
@@ -51,7 +51,7 @@ Accepted insurance plans: Aetna, Anthem Blue Cross Blue Shield, Cigna, Humana, M
 **The rules the scheduling system enforces, whatever the assistant says**
 - No double-booking, and no appointments in the past, outside office hours or on a closed date. A booking must start at least 60 minutes from now and within 60 days.
 - Rescheduling keeps the appointment type.
-- Cancelling, rescheduling and confirming need verification: name plus date of birth, or the confirmation code. A wrong guess and an unknown record look exactly the same, three failed attempts stop that conversation from verifying any more, and no record is ever locked.
+- Cancelling, rescheduling and confirming need verification: name plus date of birth, or the confirmation code. A wrong guess and an unknown record look exactly the same, three failed attempts stop that conversation from verifying any more, and no record is ever locked. (Session ids are chosen by the caller, so against someone deliberately rotating them these limits are speed bumps, not a barrier; see A-28.)
 - A patient may hold at most 3 upcoming appointments, and one conversation may book at most 2.
 - If a patient has several appointments, the assistant must be told which one is meant before it changes any.
 
@@ -74,7 +74,7 @@ Every rule has a requirement row in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
         |
    agent core ........ the model PROPOSES: it picks tools and words the replies
         |              code DISPOSES: safety check, read-back + yes gate, verification
-   API client (httpx)
+   API client (httpx2)
         |
    scheduling API (FastAPI) .... refuses double-booking, out-of-hours, type changes, unverified changes
         |
@@ -173,10 +173,11 @@ Both servers use port 8000, so stop `make run-api` (Ctrl-C) before starting the 
 
 ## Test
 ```bash
-make ci               # exactly what GitHub runs: lock check, secrets scan, lint, types, tests with coverage, build smoke test
+make ci               # lock check, secrets scan, lint, types, tests with coverage, build smoke test
 make test             # just the tests (about 30 seconds); writes test-results/
 ```
-The suite is offline: hundreds of tests across unit, property (Hypothesis), contract (the API through its real HTTP layer, plus schema fuzzing), agent (a scripted model), eval (24 conversation scenarios replayed from recorded model replies) and regression layers. Layers, hooks and how to add a test: [docs/TESTING.md](docs/TESTING.md). Tests that call the real model cost money, run only by hand and are described there; nothing in this README needs them.
+`make ci` is what the pre-push hook runs. GitHub runs the same steps and adds the dependency audit (`make audit`, needs network), the branch-name and PR-title check, and the tests on both Python 3.14 and 3.15.
+The suite is offline: hundreds of tests across unit, property (Hypothesis), contract (the API in-process through its ASGI layer, plus schema fuzzing; a real socket is used only by the smoke test), agent (a scripted model), eval (24 conversation scenarios replayed from recorded model replies) and regression layers. Layers, hooks and how to add a test: [docs/TESTING.md](docs/TESTING.md). Tests that call the real model cost money, run only by hand and are described there; nothing in this README needs them.
 
 ### Regenerate `test-results/`
 `make test` (or `make ci`) rewrites `test-results/junit.xml`, `coverage.xml` and `coverage-summary.txt`. Commit the folder after regenerating. CI uploads it as an artifact and never commits.
@@ -196,6 +197,7 @@ Copy `.env.example` to `.env`; the file is read only by the command-line entry p
 | `MAX_UPCOMING_PER_PATIENT` | `3` | Anti-hoarding cap per patient |
 | `MAX_BOOKINGS_PER_SESSION` | `2` | Anti-hoarding cap per conversation |
 | `GRANT_TTL_MINUTES` | `15` | How long a verification stays valid |
+| `PENDING_TTL_MINUTES` | `10` | How long a prepared change waits for the patient's yes; it also ends when the verification does |
 | `SESSION_ATTEMPT_LIMIT` | `3` | Failed verifications before a session is refused |
 | `GLOBAL_FAILURES_PER_MINUTE` | `10` | Failures per minute before verification is slowed for everyone |
 | `EVAL_RUNS` | `5` | Repeats per scenario in the live evals (see docs/TESTING.md) |

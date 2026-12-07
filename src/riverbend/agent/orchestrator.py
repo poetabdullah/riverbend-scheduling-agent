@@ -11,10 +11,11 @@ import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from riverbend.agent.client import ApiClient, ApiProblem
+from riverbend.agent.client import ApiClient
 from riverbend.agent.events import (
     FLOW_ABANDONED,
     REPLY_HAS_MARKDOWN,
@@ -25,7 +26,7 @@ from riverbend.agent.events import (
 )
 from riverbend.agent.model import Model, ModelError, ModelFailure, Usage
 from riverbend.agent.safety import check_safety, safety_message
-from riverbend.agent.state import ConversationState
+from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES, ConversationState
 from riverbend.agent.tools import ToolBox, ToolResult, ToolTrace, tool_definitions
 from riverbend.agent.voice import has_markdown, over_length_target, sentence_count
 from riverbend.clock import Clock
@@ -63,6 +64,7 @@ class Agent:
     client: ApiClient
     clock: Clock
     system_prompt: str
+    pending_ttl_minutes: int = DEFAULT_PENDING_TTL_MINUTES
     events: EventLog = field(default_factory=EventLog)
     stats: list[ModelCallStats] = field(default_factory=list)
     model_errors: list[ModelFailure] = field(default_factory=list)
@@ -82,7 +84,11 @@ class Agent:
         )
         self._tools = tool_definitions([t["id"] for t in types])
         self._box = ToolBox(
-            self.client, self.state, self.clock, self.events, {t["id"]: t["name"] for t in types}
+            self.client,
+            self.state,
+            self.clock,
+            self.events,
+            timedelta(minutes=self.pending_ttl_minutes),
         )
 
     # ----- public ---------------------------------------------------------------
@@ -189,15 +195,12 @@ class Agent:
                 },
                 is_error=True,
             )
-        try:
-            return self._box.execute(name, arguments)
-        except ApiProblem as problem:
-            return ToolResult(problem.as_result(), is_error=True)
+        return self._box.execute(name, arguments)
 
     def _ask(self, turn: Sequence[dict[str, Any]], allow_tools: bool) -> Any:
         """One model call: static system and tools first, history, then the state summary last."""
         messages = [m for past in self._history[-HISTORY_TURNS:] for m in past] + list(turn)
-        messages[-1] = _with_state(messages[-1], self.state.summary())
+        messages[-1] = _with_state(messages[-1], self.state.summary(self.clock.now()))
         started = time.perf_counter()
         reply = self.model.complete(
             system=self.system_prompt, tools=self._tools, messages=messages, allow_tools=allow_tools

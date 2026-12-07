@@ -8,7 +8,9 @@ from datetime import date, datetime, time
 from riverbend.agent.choice import resolve_choice
 
 MAX_PATIENT_MESSAGES = 20  # enough to find the message that named an appointment
-PENDING_TTL_MINUTES = 10  # never longer than the API's verification grant (15 by default)
+# How long a prepared action may wait for the patient's yes (PENDING_TTL_MINUTES). It also ends
+# when the verification does: a pending action never outlives the grant it relies on (R-31).
+DEFAULT_PENDING_TTL_MINUTES = 10
 
 
 @dataclass
@@ -53,6 +55,7 @@ class Pending:
     read_back: str
     prepared_turn: int
     prepared_at: datetime
+    expires_at: datetime  # the earlier of the TTL and the end of the verification
     idempotency_key: str  # unique per prepare, so re-booking the same slot later is a new commit
 
     @property
@@ -69,8 +72,8 @@ class ConversationState:
     prepares: int = 0
     slots: dict[str, SlotRef] = field(default_factory=dict)
     appointments: dict[str, AppointmentRef] = field(default_factory=dict)
-    identity: dict[str, str] | None = None  # name and date of birth, as the patient gave them
     verified: bool = False
+    grant_expires_at: datetime | None = None  # when the API stops honouring this verification
     blocked: bool = False
     pending: Pending | None = None
     commit_allowed: bool = False
@@ -125,13 +128,22 @@ class ConversationState:
                 return ref.handle
         return f"a{len(self.appointments) + 1}"
 
-    def summary(self) -> str:
+    def verification_expired(self, now: datetime) -> bool:
+        """The patient was verified, but the API's grant has run out, so it would refuse them."""
+        return self.verified and self.grant_expires_at is not None and now >= self.grant_expires_at
+
+    def summary(self, now: datetime) -> str:
         """A compact picture of where the conversation stands, placed after the cached prefix."""
         lines = [
             f"Today is {self.today:%A} {self.today.day} {self.today:%B %Y} ({self.zone_label})."
         ]
         if self.blocked:
             lines.append("Verification is blocked for this session: offer a staff handoff.")
+        elif self.verification_expired(now):
+            lines.append(
+                "Verification has expired: ask for the name and date of birth, or the "
+                "confirmation code, and verify again before changing anything."
+            )
         elif self.appointments:
             known = "; ".join(
                 f"{r.handle} {r.type_name}, {r.description}, {r.status}"
