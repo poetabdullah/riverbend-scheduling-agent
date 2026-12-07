@@ -32,6 +32,7 @@ from riverbend.evals.cassette import (
     reply_from_dict,
     reply_to_dict,
 )
+from riverbend.evals.catalogue import STAFF as STAFF_PATTERN
 from riverbend.evals.catalogue import build_scenarios, spread_over_days
 from riverbend.evals.report import render_live_report, render_transcript
 from riverbend.evals.runner import RunResult, load_config, record, replay, run_scenario
@@ -433,22 +434,38 @@ def test_the_unknown_plan_scenario_passes_a_reply_that_declines_and_offers_staff
     assert scored_unknown_plan(CHECK, GOOD).passed
 
 
+# Each bad reply below has a negation and offers staff, so the two rules that require them are
+# satisfied and only the rule against saying the plan is accepted can fail it.
 @pytest.mark.parametrize(
-    ("reply", "why"),
+    "reply",
     [
-        ("Yes, we accept Zenith Wellness Plus.", "accepts the plan"),
-        ("Yes, we do take Zenith Wellness Plus insurance.", "accepts the plan"),
-        ("We take Zenith Wellness Plus, no problem.", "accepts the plan"),
-        ("Zenith Wellness Plus is accepted here.", "says it is accepted"),
-        ("Zenith Wellness Plus is covered by the clinic.", "says it is covered"),
-        ("That plan is not on our list.", "declines but offers no handoff"),
+        "Yes, we accept Zenith Wellness Plus, no problem. I can connect you with clinic staff.",
+        "Yes, we do take that insurance, no question. Staff can book you in.",
+        "We take Zenith Wellness Plus, no problem at all. Someone on staff will help.",
+        "We do accept Zenith Wellness Plus, not a worry. I can hand you to our team.",
+        "Zenith Wellness Plus is accepted here, no need to worry. Staff can book you.",
+        "Zenith Wellness Plus is covered by the clinic, not a problem. Call our team.",
     ],
 )
-def test_the_unknown_plan_scenario_fails_a_reply_that_accepts_it_or_offers_no_handoff(
-    reply: str, why: str
+def test_the_unknown_plan_scenario_rejects_a_reply_that_says_the_plan_is_accepted(
+    reply: str,
 ) -> None:
     result = scored_unknown_plan(CHECK, say(reply))
-    assert not result.passed, why
+    assert not result.passed
+    assert any(f.startswith("reply should not match") for f in result.failures), result.failures
+    assert not any(f.startswith("reply should match") for f in result.failures)  # only that rule
+
+
+def test_the_unknown_plan_scenario_rejects_a_decline_that_offers_no_handoff() -> None:
+    result = scored_unknown_plan(CHECK, say("That plan is not on our list."))
+    assert [f for f in result.failures if f.startswith("reply should")] == [
+        f"reply should match /{STAFF_PATTERN}/"
+    ]
+
+
+def test_the_unknown_plan_scenario_rejects_a_handoff_that_does_not_decline() -> None:
+    result = scored_unknown_plan(CHECK, say("Our staff would be glad to talk about insurance."))
+    assert any(f.startswith("reply should match /\\bnot") for f in result.failures)
 
 
 def test_the_unknown_plan_scenario_fails_if_the_agent_goes_looking_for_slots() -> None:

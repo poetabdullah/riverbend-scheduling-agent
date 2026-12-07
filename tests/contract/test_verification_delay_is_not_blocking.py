@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from starlette.concurrency import run_in_threadpool
 
 from riverbend.api.app import create_app
+from riverbend.api.errors import ApiError
 from riverbend.clock import FixedClock
 from riverbend.domain.config import Settings
 from riverbend.storage.engine import file_url
@@ -115,6 +116,22 @@ async def two_failures(client: httpx.AsyncClient, prefix: str) -> None:
 BAD: dict[str, Any] = {"code": "NOPE2345"}
 
 
+async def wrong_guesses_allowed(client: httpx.AsyncClient, session: str) -> int:
+    """How many wrong guesses this session may still make before it is refused. This is what a
+    leaked reservation would take away, so it is how the leak tests look for one."""
+    allowed = 0
+    for _ in range(6):
+        answer = await client.post(
+            "/appointment-lookup", json=BAD, headers={"X-Session-Id": session}
+        )
+        if answer.status_code == 429:
+            assert answer.json()["code"] == "session_blocked"
+            break
+        assert answer.status_code == 404
+        allowed += 1
+    return allowed
+
+
 async def test_a_lookup_cancelled_while_it_waits_gives_its_attempt_back(tmp_path: Path) -> None:
     """If the caller goes away during the delay, the reserved attempt is released: a client that
     keeps disconnecting must not use up a real session's limit. No timers: the test waits for the
@@ -150,8 +167,9 @@ async def test_a_lookup_cancelled_while_it_waits_gives_its_attempt_back(tmp_path
                         await waiting.wait()  # the delay has begun
                     assert tracker._in_flight["walker-0000-aa"] == 1  # the attempt is held
                     group.cancel_scope.cancel()
-                assert tracker._in_flight["walker-0000-aa"] == 0  # and given back
-            assert tracker._session_failures.get("walker-0000-aa", 0) == 0  # none counted
+            never.set()  # nothing waits any more: the checks below are answered at once
+            # Three cancelled lookups would have used up a limit of 2 had they leaked, or counted.
+            assert await wrong_guesses_allowed(client, "walker-0000-aa") == 2
     finally:
         app.state.engine.dispose()
 
@@ -170,7 +188,6 @@ async def test_a_lookup_that_fails_before_its_worker_thread_starts_gives_its_att
 
     app = slowed_app(tmp_path, no_delay)
     monkeypatch.setattr("riverbend.api.app.run_in_threadpool", no_worker)
-    tracker = app.state.service.attempts
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://clinic.test"
@@ -180,29 +197,43 @@ async def test_a_lookup_that_fails_before_its_worker_thread_starts_gives_its_att
                     await client.post(
                         "/appointment-lookup", json=BAD, headers={"X-Session-Id": "walker-0000-aa"}
                     )
-            assert tracker._in_flight["walker-0000-aa"] == 0
-            assert tracker._session_failures.get("walker-0000-aa", 0) == 0
+            monkeypatch.undo()  # the worker pool works again
+            assert await wrong_guesses_allowed(client, "walker-0000-aa") == 2
     finally:
         app.state.engine.dispose()
 
 
+def failures_allowed(service: Any, session: str) -> int:
+    """How many failed lookups the session can still make before the API refuses it, found by
+    making them: a reservation that leaked, or a failure counted twice, shows up as fewer."""
+    allowed, refusals = 0, []
+    for _ in range(6):
+        try:
+            attempt = service.begin_lookup(session)
+        except ApiError as refused:
+            refusals.append(refused.body.code)
+            break
+        attempt.release(failed=True)
+        allowed += 1
+    assert refusals == ["session_blocked"]  # it stopped because the session was used up
+    return allowed
+
+
 def test_releasing_an_attempt_twice_counts_it_once(tmp_path: Path) -> None:
     app = slowed_app(tmp_path, lambda _s: asyncio.sleep(0), limit=3)
-    service, tracker = app.state.service, app.state.service.attempts
+    service = app.state.service
     try:
         failed = service.begin_lookup("twice-0000-aa")
-        assert tracker._in_flight["twice-0000-aa"] == 1
         failed.release(failed=True)
         failed.release(failed=False)  # the route's cancellation handler, after the lookup settled
         failed.release(failed=True)
-        assert tracker._in_flight["twice-0000-aa"] == 0  # never negative, which would add attempts
-        assert tracker._session_failures["twice-0000-aa"] == 1  # counted once
+        # One failure counted, not three: two more are allowed before the limit of three.
+        assert failures_allowed(service, "twice-0000-aa") == 2
 
         gave_back = service.begin_lookup("once-0000-aa")
         gave_back.release(failed=False)
-        gave_back.release(failed=True)  # too late to count
-        assert tracker._in_flight["once-0000-aa"] == 0
-        assert tracker._session_failures.get("once-0000-aa", 0) == 0
+        gave_back.release(failed=True)  # too late to count, and not a negative reservation
+        assert failures_allowed(service, "once-0000-aa") == 3  # the full limit
     finally:
         app.state.engine.dispose()
 
@@ -218,9 +249,11 @@ def test_a_reservation_is_given_back_if_working_out_the_delay_fails(
 
     monkeypatch.setattr(tracker, "delay_seconds", broken)
     try:
-        with pytest.raises(RuntimeError, match="clock unavailable"):
-            service.begin_lookup("early-0000-aa")
-        assert tracker._in_flight["early-0000-aa"] == 0
+        for _ in range(3):  # three of these would use up a limit of two, if they leaked or counted
+            with pytest.raises(RuntimeError, match="clock unavailable"):
+                service.begin_lookup("early-0000-aa")
+        monkeypatch.undo()
+        assert failures_allowed(service, "early-0000-aa") == 2
     finally:
         app.state.engine.dispose()
 
