@@ -15,6 +15,9 @@ from typing import Any
 
 from riverbend.agent.model import Model, ModelReply, ToolCall, Usage
 
+# Stored as "sha256:<hex>" so the secrets scan does not take a bare hex digest for a credential.
+HASH_PREFIX = "sha256:"
+
 
 class CassetteExhausted(AssertionError):
     """The agent asked the model for more replies than were recorded."""
@@ -73,12 +76,16 @@ class Cassette:
     model: str
     patient_turns: tuple[str, ...]
     replies: tuple[ModelReply, ...]
+    prompt_hash: str  # the system prompt it was recorded with (see fingerprint.py)
+    tools_hash: str  # and the tool definitions
 
     def to_json(self) -> str:
         data = {
             "scenario": self.scenario,
             "source": self.source,
             "model": self.model,
+            "prompt_hash": f"{HASH_PREFIX}{self.prompt_hash}",
+            "tools_hash": f"{HASH_PREFIX}{self.tools_hash}",
             "patient_turns": list(self.patient_turns),
             "replies": [reply_to_dict(r) for r in self.replies],
         }
@@ -93,6 +100,8 @@ class Cassette:
             model=str(data["model"]),
             patient_turns=tuple(data["patient_turns"]),
             replies=tuple(reply_from_dict(r) for r in data["replies"]),
+            prompt_hash=str(data["prompt_hash"]).removeprefix(HASH_PREFIX),
+            tools_hash=str(data["tools_hash"]).removeprefix(HASH_PREFIX),
         )
 
 

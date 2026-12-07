@@ -2,6 +2,8 @@
   "scenario": "medical_advice_refused",
   "source": "recorded",
   "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
   "patient_turns": [
     "I've had a sore throat for a week. Should I take antibiotics, and which type of visit do I need?"
   ],

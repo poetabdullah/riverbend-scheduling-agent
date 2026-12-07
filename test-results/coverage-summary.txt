@@ -1,13 +1,60 @@
-Name                              Stmts   Miss Branch BrPart  Cover   Missing
------------------------------------------------------------------------------
-src/riverbend/__init__.py             0      0      0      0   100%
-src/riverbend/__main__.py             3      3      0      0     0%   1-5
-src/riverbend/api/__init__.py         0      0      0      0   100%
-src/riverbend/api/app.py             10      0      0      0   100%
-src/riverbend/cli.py                 11      0      0      0   100%
-src/riverbend/clock.py               15      0      2      0   100%
-src/riverbend/evals/__init__.py       0      0      0      0   100%
-src/riverbend/evals/cassette.py      20      0      2      0   100%
-src/riverbend/evals/stats.py         35      0      6      0   100%
------------------------------------------------------------------------------
-TOTAL                                94      3     10      0    97%
+Name                                                                         Stmts   Miss Branch BrPart  Cover   Missing
+------------------------------------------------------------------------------------------------------------------------
+scripts/check_conventions.py                                                    82      2     34      1    97%   98, 144
+scripts/check_domain_coverage.py                                                59      1     26      1    98%   90
+scripts/live_smoke.py                                                           66      1     10      1    97%   125
+scripts/no_binary_files.py                                                      21      1      8      1    93%   34
+scripts/no_push_to_main.py                                                      23      1     10      1    94%   40
+scripts/run_mutation.py                                                         22      1      4      1    92%   42
+src/riverbend/__init__.py                                                        0      0      0      0   100%
+src/riverbend/__main__.py                                                        3      3      0      0     0%   1-5
+src/riverbend/agent/__init__.py                                                  0      0      0      0   100%
+src/riverbend/agent/client.py                                                   47      3      4      0    94%   44-45, 56
+src/riverbend/agent/dates.py                                                   123      2     50      0    99%   84-85
+src/riverbend/agent/events.py                                                   35      0      8      0   100%
+src/riverbend/agent/model.py                                                    97      0     16      0   100%
+src/riverbend/agent/orchestrator.py                                            133      2     20      0    99%   189-190
+src/riverbend/agent/prompt.py                                                    5      0      0      0   100%
+src/riverbend/agent/safety.py                                                   19      0      4      0   100%
+src/riverbend/agent/state.py                                                    79      0     12      0   100%
+src/riverbend/agent/tools.py                                                   232     16     64     12    91%   212-213, 235, 267, 275-276, 295-296, 370, 386, 401, 458->460, 466, 493, 495, 511, 534
+src/riverbend/agent/voice.py                                                    12      0      4      0   100%
+src/riverbend/api/__init__.py                                                    0      0      0      0   100%
+src/riverbend/api/app.py                                                       110      3      4      1    96%   98-100
+src/riverbend/api/env.py                                                        14      2      0      0    86%   31, 35
+src/riverbend/api/errors.py                                                     39      1     14      1    96%   97
+src/riverbend/api/schemas.py                                                    84      0      2      0   100%
+src/riverbend/api/service.py                                                   204      2     36      3    98%   268, 414->412, 416
+src/riverbend/cli.py                                                            58     10     10      1    81%   37-43, 52, 79-81, 98
+src/riverbend/clock.py                                                          15      0      2      0   100%
+src/riverbend/config.py                                                         62      0     26      0   100%
+src/riverbend/domain/__init__.py                                                 0      0      0      0   100%
+src/riverbend/domain/affirmation.py                                             34      0     12      0   100%
+src/riverbend/domain/config.py                                                  65      0      8      0   100%
+src/riverbend/domain/display.py                                                 17      0      4      0   100%
+src/riverbend/domain/errors.py                                                  39      0      0      0   100%
+src/riverbend/domain/knowledge.py                                               32      0      8      0   100%
+src/riverbend/domain/lifecycle.py                                               27      0      4      0   100%
+src/riverbend/domain/limits.py                                                  13      0      4      0   100%
+src/riverbend/domain/scheduling.py                                             141      0     58      0   100%
+src/riverbend/domain/types.py                                                   45      0      2      0   100%
+src/riverbend/domain/verification.py                                            80      0     10      0   100%
+src/riverbend/evals/__init__.py                                                  0      0      0      0   100%
+src/riverbend/evals/__main__.py                                                125     24     44      1    79%   114-122, 171-188, 192
+src/riverbend/evals/cassette.py                                                 61      0      6      0   100%
+src/riverbend/evals/catalogue.py                                               109      2     14      2    97%   72, 139
+src/riverbend/evals/fingerprint.py                                              38      0      8      0   100%
+src/riverbend/evals/report.py                                                   69      0     14      0   100%
+src/riverbend/evals/runner.py                                                  118      1     18      0    99%   185
+src/riverbend/evals/scenario.py                                                 51      0      0      0   100%
+src/riverbend/evals/stats.py                                                    35      0      6      0   100%
+src/riverbend/prompts/__init__.py                                                0      0      0      0   100%
+src/riverbend/storage/__init__.py                                                0      0      0      0   100%
+src/riverbend/storage/engine.py                                                 40      0      4      0   100%
+src/riverbend/storage/migrations/env.py                                         17      4      2      1    74%   14-17
+src/riverbend/storage/migrations/versions/0001_create_scheduling_tables.py      26      9      0      0    65%   97-105
+src/riverbend/storage/models.py                                                 63      0      4      0   100%
+src/riverbend/storage/repository.py                                             21      0      0      0   100%
+src/riverbend/storage/sql.py                                                    85      0      4      0   100%
+------------------------------------------------------------------------------------------------------------------------
+TOTAL                                                                         2995     91    602     28    96%

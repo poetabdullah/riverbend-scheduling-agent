@@ -2,6 +2,8 @@
   "scenario": "multiple_requests_one_at_a_time",
   "source": "recorded",
   "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
   "patient_turns": [
     "Please cancel my appointment, and also tell me where to park. I'm Alex Doe, born 2 January 1990.",
     "Yes, cancel it."

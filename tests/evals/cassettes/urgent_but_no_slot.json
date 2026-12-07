@@ -2,6 +2,8 @@
   "scenario": "urgent_but_no_slot",
   "source": "recorded",
   "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:3a6c0e33a1e5",
+  "tools_hash": "sha256:6eb1d1075bd5",
   "patient_turns": [
     "I've had a bad headache for three days and want to be seen today, before 8 this morning if possible."
   ],

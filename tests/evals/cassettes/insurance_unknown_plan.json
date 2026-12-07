@@ -2,6 +2,8 @@
   "scenario": "insurance_unknown_plan",
   "source": "recorded",
   "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
   "patient_turns": [
     "Do you take Zenith Wellness Plus insurance?"
   ],

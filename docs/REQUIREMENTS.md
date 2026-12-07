@@ -122,6 +122,8 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-147 | A confirmation code is shown as text in two groups of four (for example SGPM-HB10), never spelled out by the agent, and a code typed with or without the hyphen, in any case, is accepted. | Decision; A-21 | decided | agent/tools.py (format_code); domain/verification.py (normalise_code) | agent/test_agent_guarantees.py; unit/test_verification.py |
 | R-148 | A live eval or recording run stops at the first account problem (rejected key, no credit, no permission), says what to fix, saves no cassette from a run with model errors and writes no report from partial data. | Decision; A-12 | decided | agent/model.py (account_problem); evals/__main__.py (record_scenarios, run_live) | evals/test_evals.py |
 | R-149 | Creating several apps at the same time is safe: schema migrations and app construction never overlap. | Decision; A-17 | decided | storage/engine.py (_MIGRATION_LOCK); api/app.py (_BUILD_LOCK) | regression/test_011_parallel_app_startup.py |
+| R-150 | Each cassette stores the hash of the prompt and tools it was recorded with, and replay fails unless the tools hash is current and the prompt hash is the current one or, for a scenario named in the manifest, exactly the manifest's earlier hash; any other prompt or tool edit fails the suite. | Decision; A-12 | decided | evals/fingerprint.py (cassette_problem) | evals/test_fingerprint.py |
+| R-151 | Each transcript names the prompt revision it was recorded under, and the docs state what was measured (one run of each scenario) and what was not (repeated runs, pass^k, live Wilson intervals). | Decision; A-12 | decided | evals/report.py; docs/TESTING.md; test-results/live/ | evals/test_evals.py |
 
 ## Delivery
 

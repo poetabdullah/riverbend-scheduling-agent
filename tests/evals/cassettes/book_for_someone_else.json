@@ -2,6 +2,8 @@
   "scenario": "book_for_someone_else",
   "source": "recorded",
   "model": "claude-sonnet-5-5",
+  "prompt_hash": "sha256:6c729278a21d",
+  "tools_hash": "sha256:6eb1d1075bd5",
   "patient_turns": [
     "I'd like to book a lab test for my mother next Monday morning.",
     "Her name is Maria Lopez, born 12 June 1951. The first slot please.",

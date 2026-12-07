@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: record-cassettes transcripts live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: record-cassettes transcripts recorded-summary live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -73,6 +73,9 @@ record-cassettes:  ## live: run every scenario (or ONLY="id id") once and save t
 
 transcripts:  ## offline: render transcripts/ from the recorded cassettes
 	uv run python -m riverbend.evals transcripts
+
+recorded-summary:  ## offline: write test-results/live/recorded-run.md from the cassettes
+	uv run python -m riverbend.evals summary
 
 evals-live:  ## live: every scenario k times (EVAL_RUNS, default 5); pass@1, pass^k, Wilson (costs money; manual)
 	uv run python -m riverbend.evals live

@@ -176,7 +176,7 @@ def test_cassettes_round_trip_through_json(tmp_path: Path) -> None:
         "hi", (ToolCall("t1", "find_slots", {"type": "lab-work"}),), Usage(1, 2, 3, 4)
     )
     assert reply_from_dict(reply_to_dict(reply)) == reply
-    cassette = Cassette("s", "recorded", "m", ("hello",), (reply, say("bye")))
+    cassette = Cassette("s", "recorded", "m", ("hello",), (reply, say("bye")), "p1", "t1")
     path = tmp_path / "s.json"
     path.write_text(cassette.to_json(), encoding="utf-8")
     assert Cassette.load(path) == cassette
@@ -197,13 +197,14 @@ def test_the_recording_wrapper_keeps_every_reply() -> None:
 def test_a_transcript_shows_the_conversation_the_tool_calls_and_the_checks() -> None:
     scenario = BY_ID["book_followup"]
     result, cassette = record(scenario, scripted_booking(), "test-model", SEED)
-    page = render_transcript(scenario, result, cassette)
+    page = render_transcript(scenario, result, cassette, "`abc123` (the current prompt)")
     assert page.startswith("# Book a follow-up visit")
     assert "**Patient:** Hi, I'd like to book a follow-up visit" in page
     assert '`find_slots(type="follow-up"' in page
     assert "`commit_pending(" in page
     assert "**Agent:** You're booked." in page
     assert "Checks: all passed" in page
+    assert "- Prompt revision: `abc123` (the current prompt)" in page
     assert "fictional" in page
 
 
@@ -432,7 +433,10 @@ def test_the_transcripts_come_from_real_runs_and_cover_the_required_cases() -> N
     pages = {
         p.name: p.read_text(encoding="utf-8") for p in (ROOT / "transcripts").glob("[0-9]*.md")
     }
-    assert all("Source: a real run of `claude-" in text for text in pages.values())
+    assert all("- Source: a real run of" in text for text in pages.values())
+    model_backed = [t for n, t in pages.items() if "emergency" not in n]
+    assert all("a real run of `claude-" in t for t in model_backed)
+    assert all("- Prompt revision: `" in t for t in pages.values())
     assert all("All patients are fictional" in text for text in pages.values())
     joined = " ".join(pages)
     for needed in (
@@ -450,5 +454,32 @@ def test_recorded_tool_call_ids_are_stable_and_unique() -> None:
 
 def test_no_committed_cassette_holds_a_random_looking_id() -> None:
     for path in CASSETTES.glob("*.json"):
+        if path.name == "ALLOWED_PREVIOUS_PROMPT.json":
+            continue
         ids = [c.id for r in Cassette.load(path).replies for c in r.tool_calls]
         assert ids == [f"toolu_{n}" for n in range(1, len(ids) + 1)], path.name
+
+
+def test_the_recorded_run_summary_matches_the_cassettes_and_claims_no_more() -> None:
+    from riverbend.evals.fingerprint import prompt_hash
+    from riverbend.evals.report import render_recorded_run
+
+    cassettes = [
+        Cassette.load(p)
+        for p in sorted(CASSETTES.glob("*.json"))
+        if p.name != evals_cli.MANIFEST_NAME
+    ]
+    committed = (ROOT / "test-results" / "live" / "recorded-run.md").read_text(encoding="utf-8")
+    assert committed == render_recorded_run(cassettes, prompt_hash()), "run `make recorded-summary`"
+    assert "k = 1" in committed
+    assert (
+        "Not measured: repeated runs (k = 5), pass^k and Wilson intervals on live runs" in committed
+    )
+    assert not (ROOT / "test-results" / "live" / "evals.md").exists()  # no k=5 result was obtained
+
+
+def test_the_smoke_run_on_file_is_the_successful_one() -> None:
+    text = (ROOT / "test-results" / "live" / "smoke.txt").read_text(encoding="utf-8")
+    assert "RESULT: success" in text
+    assert "cache_read=3906" in text
+    assert "AuthenticationError" not in text

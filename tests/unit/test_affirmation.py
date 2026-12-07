@@ -59,6 +59,11 @@ REJECTED_RESTATING = [
     ("yes please cancel it now for me thanks you", "cancellation"),  # too long to be a restatement
     ("yes but cancel it", "cancellation"),
     ("yes, cancel it?", "cancellation"),
+    # a yes that smuggles in a change, a new time, or a different appointment
+    ("yes please cancel it but move it instead", "cancellation"),
+    ("yes cancel, actually wait", "cancellation"),
+    ("yes book it for 3pm", "booking"),
+    ("yes, cancel the other one", "cancellation"),
 ]
 
 

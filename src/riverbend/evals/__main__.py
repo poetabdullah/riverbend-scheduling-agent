@@ -2,6 +2,7 @@
 
     python -m riverbend.evals record       [--only ID ...]   real model -> tests/evals/cassettes/
     python -m riverbend.evals transcripts                    cassettes -> transcripts/ (offline)
+    python -m riverbend.evals summary                        cassettes -> recorded-run.md (offline)
     python -m riverbend.evals live [--k N] [--workers N] [--only ID ...]   pass@1, pass^k, Wilson
 
 A .env file with ANTHROPIC_API_KEY is read here, as in the CLI. Nothing secret is printed or saved.
@@ -25,7 +26,8 @@ from riverbend.cli import model_name
 from riverbend.config import load_env
 from riverbend.evals.cassette import Cassette
 from riverbend.evals.catalogue import build_scenarios
-from riverbend.evals.report import render_live_report, render_transcript
+from riverbend.evals.fingerprint import prompt_hash, revision_note
+from riverbend.evals.report import render_live_report, render_recorded_run, render_transcript
 from riverbend.evals.runner import RunResult, describe, load_config, record, replay, run_scenario
 from riverbend.evals.scenario import TRANSCRIPT, Scenario
 
@@ -34,6 +36,7 @@ SEED = ROOT / "data" / "seed.json"
 CASSETTES = ROOT / "tests" / "evals" / "cassettes"
 TRANSCRIPTS = ROOT / "transcripts"
 LIVE_DIR = ROOT / "test-results" / "live"
+MANIFEST_NAME = "ALLOWED_PREVIOUS_PROMPT.json"
 
 
 def _select(only: Sequence[str] | None) -> list[Scenario]:
@@ -94,9 +97,9 @@ def cmd_transcripts() -> int:
         result = replay(scenario, cassette, SEED)
         written += 1
         name = f"{written:02d}-{scenario.id.replace('_', '-')}.md"
-        (TRANSCRIPTS / name).write_text(
-            render_transcript(scenario, result, cassette), encoding="utf-8"
-        )
+        note = revision_note(cassette, prompt_hash())
+        page = render_transcript(scenario, result, cassette, note)
+        (TRANSCRIPTS / name).write_text(page, encoding="utf-8")
         print(f"wrote transcripts/{name}")
     for stale in sorted(TRANSCRIPTS.glob("*.md")):
         if stale.name == "README.md":
@@ -104,6 +107,19 @@ def cmd_transcripts() -> int:
         if not any(stale.name.endswith(f"{s.id.replace('_', '-')}.md") for s in _select(None)):
             stale.unlink()
     return 0 if written else 1
+
+
+def cmd_summary() -> int:
+    """Offline: write test-results/live/recorded-run.md from the committed cassettes."""
+    cassettes = [
+        Cassette.load(p) for p in sorted(CASSETTES.glob("*.json")) if p.name != MANIFEST_NAME
+    ]
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    (LIVE_DIR / "recorded-run.md").write_text(
+        render_recorded_run(cassettes, prompt_hash()), encoding="utf-8"
+    )
+    print(f"wrote test-results/live/recorded-run.md from {len(cassettes)} cassettes")
+    return 0
 
 
 def run_live(
@@ -161,11 +177,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             command.add_argument("--k", type=int, default=int(os.environ.get("EVAL_RUNS", "5")))
             command.add_argument("--workers", type=int, default=4)
     sub.add_parser("transcripts")
+    sub.add_parser("summary")
     args = parser.parse_args(argv)
     if args.command == "record":
         return cmd_record(args.only)
     if args.command == "transcripts":
         return cmd_transcripts()
+    if args.command == "summary":
+        return cmd_summary()
     return cmd_live(args.k, args.workers, args.only)
 
 

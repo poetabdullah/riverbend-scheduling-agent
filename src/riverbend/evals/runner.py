@@ -20,6 +20,7 @@ from riverbend.api.app import create_app
 from riverbend.clock import FixedClock
 from riverbend.domain.config import ClinicConfig, Settings, load_seed
 from riverbend.evals.cassette import Cassette, RecordingModel, ReplayModel, stable_ids
+from riverbend.evals.fingerprint import prompt_hash, tools_hash
 from riverbend.evals.scenario import Scenario, Seed, World
 from riverbend.storage.engine import MEMORY_URL
 
@@ -154,8 +155,15 @@ def record(
     """Run against a live model and keep its replies as a cassette."""
     recorder = RecordingModel(live_model)
     result = run_scenario(scenario, recorder, seed_path)
+    type_ids = [t.id for t in load_config(seed_path).types]
     cassette = Cassette(
-        scenario.id, "recorded", model_id, scenario.turns, stable_ids(recorder.replies)
+        scenario.id,
+        "recorded",
+        model_id,
+        scenario.turns,
+        stable_ids(recorder.replies),
+        prompt_hash(),
+        tools_hash(type_ids),
     )
     return result, cassette
 
