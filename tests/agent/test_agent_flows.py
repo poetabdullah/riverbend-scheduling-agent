@@ -526,10 +526,19 @@ def test_tool_calls_per_turn_are_capped(make_rig: MakeRig) -> None:
     assert rig.model.requests[-1]["allow_tools"] is False  # forced to answer after eight calls
 
 
-def test_voice_style_violations_are_logged_as_events(make_rig: MakeRig) -> None:
+def test_a_reply_with_markdown_is_logged_as_a_defect(make_rig: MakeRig) -> None:
     rig = make_rig([say("Here are your options:\n- Monday\n- Tuesday")])
     rig.agent.handle("what days are open?")
-    assert rig.agent.events.names() == ["voice_style_violation"]
+    assert rig.agent.events.names() == ["reply_has_markdown"]
+
+
+def test_a_long_reply_is_counted_against_the_target_and_nothing_more(make_rig: MakeRig) -> None:
+    rig = make_rig([say("One. Two. Three. Four."), say("One. Two. Three.")])
+    assert rig.agent.handle("tell me a lot") == "One. Two. Three. Four."  # delivered unchanged
+    assert rig.agent.handle("and again") == "One. Two. Three."
+    over = [e for e in rig.agent.events.events if e["event"] == "reply_length_over_target"]
+    assert [e["sentences"] for e in over] == [4]  # three sentences is on target
+    assert rig.agent.events.names() == ["reply_length_over_target"]
 
 
 def test_a_model_failure_apologises_and_the_conversation_continues(make_rig: MakeRig) -> None:
