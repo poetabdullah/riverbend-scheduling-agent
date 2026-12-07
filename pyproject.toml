@@ -134,7 +134,6 @@ pytest_add_cli_args_test_selection = [
     "tests/unit/test_verification.py",
     "tests/property/test_domain_invariants.py",
 ]
-debug = true  # show pytest's own error if the clean run fails
 
 [tool.riverbend.domain-coverage]
 modules = [

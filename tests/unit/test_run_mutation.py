@@ -1,6 +1,7 @@
 """The mutation script: it runs mutmut through uv on 3.14, and reports a kill rate (R-159)."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -124,3 +125,20 @@ def test_a_run_that_fails_reports_no_kill_rate_and_writes_no_report(
     assert [call[-1] for call in fake.calls] == ["run"]  # it did not go on to export statistics
     assert "mutmut run failed with exit code 1; no kill rate" in capsys.readouterr().err
     assert not (inside / "test-results" / "mutation.txt").exists()
+
+
+def test_the_kill_rate_in_the_docs_is_the_one_in_the_committed_report() -> None:
+    root = Path(__file__).resolve().parents[2]
+    report = (root / "test-results" / "mutation.txt").read_text(encoding="utf-8")
+    docs = (root / "docs" / "TESTING.md").read_text(encoding="utf-8")
+    rate = next(line for line in report.splitlines() if line.startswith("kill rate:"))
+    found = {
+        key: int(value) for key, value in re.findall(r"(mutants|killed|survived):\s+(\d+)", report)
+    }
+    assert f"a kill rate of {rate.removeprefix('kill rate: ')}" in docs
+    assert (
+        f"made {found['mutants']} mutants: **{found['killed']} killed, {found['survived']} survived"
+        in docs
+    )
+    survivors = [line for line in report.splitlines() if line.endswith(": survived")]
+    assert len(survivors) == found["survived"]  # the list is complete, not a sample
