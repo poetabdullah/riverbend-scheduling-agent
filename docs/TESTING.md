@@ -12,7 +12,9 @@ Automated tests are the QA. `make ci` is the only definition of "passing"; GitHu
 | smoke | `tests/smoke/` build wheel, fresh venv, CLI, API route | `make build-smoke` (needs network) | ~10s |
 | regression | `tests/regression/` one test per fixed bug | `make test` | <1s each |
 
-`make test` runs every layer except `live` and `smoke`, and writes `test-results/` (JUnit XML, coverage XML and summary). Coverage is branch coverage with a global floor of 90%, plus 100% line and branch on the domain-rules modules (`scripts/check_domain_coverage.py`; modules not written yet are skipped). `make hygiene` runs the secrets, private-key, large-file and binary-file checks over every tracked file (in `make ci` and as a CI job, so `--no-verify` cannot skip them). `make audit` (pip-audit) is CI-only because it needs network.
+`make test` runs every layer except `live` and `smoke`, and writes `test-results/` (JUnit XML, coverage XML and summary). Coverage is branch coverage over `src/` and `scripts/` with a global floor of 90%, plus 100% line and branch on the domain-rules modules (`scripts/check_domain_coverage.py`; modules not written yet are skipped). `make hygiene` runs the secrets, private-key, large-file and binary-file checks over every tracked file (in `make ci` and as a CI job, so `--no-verify` cannot skip them). `make audit` (pip-audit) is CI-only because it needs network.
+
+**Files outside `src/`:** `tests/unit/test_repo_files.py` imports every script, parses the shell scripts, dry-runs every `make` target, checks that every workflow action is pinned to a commit and that hooks point at real files; `tests/unit/test_script_mains.py` and `test_live_smoke.py` run each script's entry point.
 
 **Hygiene (violations fail the suite):** sockets blocked except smoke and live; 30s timeout; random order with the seed printed; parallel with xdist; warnings are errors; strict markers; `xfail_strict`; real `now` is blocked by a fixture and ruff DTZ. A flaky test is a bug: open a work item, never add a retry.
 

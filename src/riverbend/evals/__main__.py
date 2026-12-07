@@ -18,10 +18,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import anthropic
-from dotenv import load_dotenv
 
 from riverbend.agent.model import AnthropicModel
 from riverbend.cli import model_name
+from riverbend.config import load_env
 from riverbend.evals.cassette import Cassette
 from riverbend.evals.catalogue import build_scenarios
 from riverbend.evals.report import render_live_report, render_transcript
@@ -45,10 +45,10 @@ def _select(only: Sequence[str] | None) -> list[Scenario]:
     return [s for s in scenarios if s.id in only]
 
 
-def _model() -> tuple[AnthropicModel, str]:  # pragma: no cover - needs a live model
-    load_dotenv(ROOT / ".env")
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        raise SystemExit("No model credentials: set ANTHROPIC_API_KEY in .env (see .env.example).")
+def _model(root: Path = ROOT) -> tuple[AnthropicModel, str]:
+    report = load_env(root / ".env")
+    if not report.has_credentials:
+        raise SystemExit(report.explain())
     model_id = model_name(None, os.environ)
     return AnthropicModel(anthropic.Anthropic(), model_id), model_id
 
