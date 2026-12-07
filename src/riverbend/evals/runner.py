@@ -43,6 +43,7 @@ class RunResult:
     failures: list[str] = field(default_factory=list)
     usage: list[Usage] = field(default_factory=list)
     model_calls: int = 0
+    model_errors: list[str] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -104,6 +105,7 @@ def evaluate(scenario: Scenario, world: World, result: RunResult) -> list[str]:
         formatted = [p for p in voice_problems(turn.agent) if "markdown" in p]
         if formatted:
             failures.append(f"reply is not voice-ready: {formatted[0]}")
+    failures += [f"model error: {e}" for e in dict.fromkeys(result.model_errors)]
     if scenario.check is not None:
         failures += scenario.check(world)
     return failures
@@ -133,6 +135,7 @@ def run_scenario(scenario: Scenario, model: Model, seed_path: Path) -> RunResult
         result.events = agent.events.names()
         result.usage = [stat.usage for stat in agent.stats]
         result.model_calls = len(agent.stats)
+        result.model_errors = [f.describe() for f in agent.model_errors]
         result.failures = evaluate(scenario, world, result)
         return result
     finally:

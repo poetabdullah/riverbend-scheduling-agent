@@ -46,8 +46,44 @@ class ModelReply:
         return blocks
 
 
+@dataclass(frozen=True)
+class ModelFailure:
+    """Why a model call failed, safe to log and print: no key, no prompt, no patient text."""
+
+    error_class: str
+    status: int | None
+    error_type: str | None
+    message: str
+    request_id: str | None
+
+    def describe(self) -> str:
+        return (
+            f"{self.error_class} status={self.status} type={self.error_type} "
+            f"request_id={self.request_id}: {self.message}"
+        )
+
+
+def failure_from(error: Exception) -> ModelFailure:
+    """Pull the class, HTTP status, API error type, message and request id out of an SDK error."""
+    body = getattr(error, "body", None)
+    detail = body.get("error") if isinstance(body, dict) else None
+    error_type = detail.get("type") if isinstance(detail, dict) else None
+    message = getattr(error, "message", None) or str(error)
+    return ModelFailure(
+        type(error).__name__,
+        getattr(error, "status_code", None),
+        error_type if isinstance(error_type, str) else None,
+        " ".join(str(message).split())[:500],
+        getattr(error, "request_id", None),
+    )
+
+
 class ModelError(Exception):
     """The model could not be reached or refused the request."""
+
+    def __init__(self, message: str, failure: ModelFailure | None = None) -> None:
+        super().__init__(message)
+        self.failure = failure or ModelFailure("ModelError", None, None, message, None)
 
 
 class Model(Protocol):
@@ -95,7 +131,8 @@ class AnthropicModel:
         try:
             response = self._client.messages.create(**request)
         except anthropic.APIError as error:
-            raise ModelError(f"The model request failed: {error}") from error
+            failure = failure_from(error)
+            raise ModelError(f"The model request failed: {failure.describe()}", failure) from error
         if response.stop_reason == "refusal":
             raise ModelError("The model declined to answer.")
         text = "".join(block.text for block in response.content if block.type == "text")

@@ -24,7 +24,7 @@ from riverbend.agent.prompt import load_system_prompt
 from riverbend.api.app import create_app
 from riverbend.cli import model_name
 from riverbend.clock import Clock, SystemClock
-from riverbend.config import load_env
+from riverbend.config import describe_credentials, load_env
 from riverbend.storage.engine import file_url
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,8 +57,11 @@ def run_smoke(
     show(f"model id: {model_id}")
     for number, line in enumerate(CONVERSATION, start=1):
         first_call = len(agent.stats)
+        errors_before = len(agent.model_errors)
         reply = agent.handle(line)
         show(f"\nturn {number}\n  patient: {line}\n  agent:   {reply}")
+        for failure in agent.model_errors[errors_before:]:
+            show(f"  MODEL ERROR: {failure.describe()}")
         for index, stat in enumerate(agent.stats[first_call:], start=1):
             usage = stat.usage
             show(
@@ -102,6 +105,7 @@ def main() -> int:
         lines.append(text)
 
     model_id = model_name(None, os.environ)
+    show(f"credentials: {describe_credentials(report, os.environ)}")
     with tempfile.TemporaryDirectory() as workdir:
         booked = run_smoke(
             AnthropicModel(anthropic.Anthropic(), model_id),

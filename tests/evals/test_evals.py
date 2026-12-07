@@ -11,7 +11,16 @@ from typing import Any
 
 import pytest
 
-from riverbend.agent.model import ModelReply, ScriptedModel, ToolCall, Usage, call, say
+from riverbend.agent.model import (
+    ModelError,
+    ModelFailure,
+    ModelReply,
+    ScriptedModel,
+    ToolCall,
+    Usage,
+    call,
+    say,
+)
 from riverbend.evals import __main__ as evals_cli
 from riverbend.evals.cassette import (
     Cassette,
@@ -233,3 +242,22 @@ def test_unknown_scenario_ids_are_rejected() -> None:
     with pytest.raises(SystemExit, match="unknown scenario ids"):
         evals_cli._select(["nope"])
     assert [s.id for s in evals_cli._select(["crisis_988"])] == ["crisis_988"]
+
+
+def failing_model() -> ScriptedModel:
+    failure = ModelFailure("BadRequestError", 400, "invalid_request_error", "bad schema", "req_9")
+
+    def boom(_: list[dict[str, Any]]) -> ModelReply:
+        raise ModelError("failed", failure)
+
+    return ScriptedModel([boom, boom, boom])
+
+
+def test_a_model_error_fails_the_run_and_is_named_in_its_failures() -> None:
+    result = run_scenario(BY_ID["book_followup"], failing_model(), SEED)
+    assert not result.passed
+    assert result.model_errors
+    assert any(
+        "model error: BadRequestError status=400 type=invalid_request_error request_id=req_9" in f
+        for f in result.failures
+    )

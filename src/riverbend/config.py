@@ -52,6 +52,34 @@ def has_credentials(environ: Mapping[str, str]) -> bool:
     return any(environ.get(name) for name in CREDENTIAL_NAMES)
 
 
+def describe_credentials(report: EnvReport, environ: Mapping[str, str]) -> str:
+    """The shape of the credential in use, never its value: where it came from, its length, whether
+    it starts like an Anthropic key and whether stray characters (spaces, quotes, a carriage
+    return, non-ASCII) could be breaking it. For diagnosing an authentication error."""
+    for name in CREDENTIAL_NAMES:
+        value = environ.get(name, "")
+        if not value:
+            continue
+        source = ".env" if name in report.applied else "the environment"
+        problems = []
+        if value != value.strip():
+            problems.append("leading or trailing whitespace")
+        if any(ch.isspace() for ch in value.strip()):
+            problems.append("whitespace inside")
+        if any(ch in "\"'`" for ch in value):
+            problems.append("a quote character")
+        if not value.isascii():
+            problems.append("non-ASCII characters")
+        prefix = (
+            "starts with sk-ant-"
+            if value.strip().startswith("sk-ant-")
+            else "does NOT start with sk-ant-"
+        )
+        flags = "; ".join(problems) or "no stray characters"
+        return f"{name} from {source}: length {len(value)}, {prefix}, {flags}"
+    return "no credential variable is set"
+
+
 def load_env(
     path: Path | None = None, environ: MutableMapping[str, str] | None = None
 ) -> EnvReport:
