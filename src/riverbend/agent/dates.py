@@ -4,8 +4,13 @@ Rules (A-21), with today as the hospital-zone date from the injected clock:
 - "today", "tomorrow", "in N days", "in N weeks".
 - A bare or "this" weekday is the next such day after today: on a Tuesday, "Tuesday" is a week out.
 - "next <weekday>" is that weekday in the next calendar week (Monday to Sunday).
-- "this week" is today to Sunday; "next week" is the next Monday to Sunday.
-- Explicit dates: "December 14", "14 Dec", "12/14", "2026-12-14", "the 14th" (next such day).
+- "this week" is today to Sunday; "next week" is the next Monday to Sunday. A weekday inside
+  either picks that day ("Tuesday next week"); several weekdays filter the week.
+- "this weekend" is the coming Saturday and Sunday (today, on a weekend day); "next weekend" is
+  the Saturday and Sunday of the next calendar week.
+- Explicit dates: "December 14", "14 Dec 2027", "12/14", "2026-12-14", "the 14th" (next such day).
+  A month and day with no year that has already passed this year is an error that asks whether
+  the patient means next year; it is never moved to next year silently.
 - Several weekdays ("Tuesday or Thursday") filter the next 14 days.
 - "after 3" means 15:00 (hours 1 to 7 are read as afternoon); "before noon", "morning", "evening".
 - With no date at all, the range is the next 14 days; a past date is an error, not a guess.
@@ -48,10 +53,15 @@ _DAY_CONTEXT = re.compile(
     r"\s*(?:/|(?:st|nd|rd|th)\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)"
 )
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-_SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
+_SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b")
 _ORD = r"(\d{1,2})(?:st|nd|rd|th)?"
-_MONTH_FIRST = re.compile(rf"\b({'|'.join(m[:3] for m in MONTHS)})[a-z]*\.?\s+{_ORD}\b")
-_DAY_FIRST = re.compile(rf"\b{_ORD}\s+(?:of\s+)?({'|'.join(m[:3] for m in MONTHS)})[a-z]*\b")
+_YEAR = r"(?:,?\s+(\d{4}))?"
+_MONTH_NAMES = "|".join(m[:3] for m in MONTHS)
+_MONTH_FIRST = re.compile(rf"\b({_MONTH_NAMES})[a-z]*\.?\s+{_ORD}{_YEAR}\b")
+_DAY_FIRST = re.compile(rf"\b{_ORD}\s+(?:of\s+)?({_MONTH_NAMES})[a-z]*{_YEAR}\b")
+_NEXT_WEEK = re.compile(r"\bnext\s+week\b")
+_THIS_WEEK = re.compile(r"\bthis\s+week\b")
+_WEEKEND = re.compile(r"\b(next\s+)?weekend\b")
 _THE_DAY = re.compile(r"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b")
 _IN_N = re.compile(r"\bin\s+(\d{1,2})\s+(day|days|week|weeks)\b")
 
@@ -87,16 +97,23 @@ def _find_clock(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     return None
 
 
-def _make_date(year: int, month: int, day: int, today: date) -> date:
+def _make_date(year: int | None, month: int, day: int, today: date) -> date:
+    """A date the patient named. Without a year it is this year's; if that has passed, the patient
+    is asked whether they mean next year, because guessing it would book the wrong year."""
     try:
-        found = date(year, month, day)
+        found = date(year or today.year, month, day)
     except ValueError:
         raise WhenError(f"{month}/{day} is not a real date") from None
-    if found < today and year == today.year:
+    if year is None and found < today:
         try:
-            found = date(year + 1, month, day)
+            following = date(today.year + 1, month, day)
         except ValueError:
             raise WhenError(f"{month}/{day} is not a real date") from None
+        raise WhenError(
+            f"{found.day} {found:%B} has already passed this year. Ask the patient whether they "
+            f"mean {following.day} {following:%B %Y}; if they say yes, call find_slots again "
+            f"with when='{following.isoformat()}'. Do not assume."
+        )
     return found
 
 
@@ -113,6 +130,31 @@ def _month_number(prefix: str) -> int:
     return next(i for i, name in enumerate(MONTHS, start=1) if name.startswith(prefix))
 
 
+def _named_weekdays(text: str) -> list[str]:
+    return [d for d in WEEKDAYS if re.search(rf"\b{d}s?\b", text)]
+
+
+def _this_weekend(today: date) -> tuple[date, date]:
+    """The coming Saturday and Sunday; on a weekend day, what is left of this one."""
+    if today.weekday() == WEEKDAYS.index("sunday"):
+        return today, today
+    saturday = today + timedelta(days=max(0, WEEKDAYS.index("saturday") - today.weekday()))
+    return saturday, saturday + timedelta(days=1)
+
+
+def _in_week(
+    first: date, last: date, named: list[str], today: date
+) -> tuple[date, date, frozenset[str]]:
+    """A week range narrowed by the weekdays the patient named: one weekday picks that day."""
+    if len(named) > 1:
+        return first, last, frozenset(named)
+    monday = last - timedelta(days=6)
+    day = monday + timedelta(days=WEEKDAYS.index(named[0]))
+    if day < today:
+        raise WhenError(f"{named[0].capitalize()} this week has already passed ({day.isoformat()})")
+    return day, day, frozenset()
+
+
 def _span(today: date, text: str) -> tuple[date, date, frozenset[str]] | None:  # noqa: C901 - one branch per phrase form
     if match := _ISO.search(text):
         try:
@@ -121,13 +163,16 @@ def _span(today: date, text: str) -> tuple[date, date, frozenset[str]] | None:  
             raise WhenError(f"{match[0]} is not a real date") from None
         return day, day, frozenset()
     if match := _MONTH_FIRST.search(text):
-        day = _make_date(today.year, _month_number(match[1]), int(match[2]), today)
+        year = int(match[3]) if match[3] else None
+        day = _make_date(year, _month_number(match[1]), int(match[2]), today)
         return day, day, frozenset()
     if match := _DAY_FIRST.search(text):
-        day = _make_date(today.year, _month_number(match[2]), int(match[1]), today)
+        year = int(match[3]) if match[3] else None
+        day = _make_date(year, _month_number(match[2]), int(match[1]), today)
         return day, day, frozenset()
     if match := _SLASH.search(text):
-        day = _make_date(today.year, int(match[1]), int(match[2]), today)
+        year = int(match[3]) if match[3] else None
+        day = _make_date(year, int(match[1]), int(match[2]), today)
         return day, day, frozenset()
     if match := _THE_DAY.search(text):
         number = int(match[1])
@@ -149,12 +194,20 @@ def _span(today: date, text: str) -> tuple[date, date, frozenset[str]] | None:  
         return today + timedelta(days=1), today + timedelta(days=1), frozenset()
     if re.search(r"\btoday\b|\btonight\b", text):
         return today, today, frozenset()
-    if "next week" in text:
+    if match := _WEEKEND.search(text):
+        if match[1]:
+            saturday = today + timedelta(days=7 - today.weekday() + WEEKDAYS.index("saturday"))
+            return saturday, saturday + timedelta(days=1), frozenset()
+        first, last = _this_weekend(today)
+        return first, last, frozenset()
+    named = _named_weekdays(text)
+    if _NEXT_WEEK.search(text):
         monday = today + timedelta(days=7 - today.weekday())
-        return monday, monday + timedelta(days=6), frozenset()
-    if "this week" in text:
-        return today, today + timedelta(days=6 - today.weekday()), frozenset()
-    named = [d for d in WEEKDAYS if re.search(rf"\b{d}s?\b", text)]
+        first, last = monday, monday + timedelta(days=6)
+        return _in_week(first, last, named, today) if named else (first, last, frozenset())
+    if _THIS_WEEK.search(text):
+        first, last = today, today + timedelta(days=6 - today.weekday())
+        return _in_week(first, last, named, today) if named else (first, last, frozenset())
     if len(named) == 1:
         day = _next_weekday(today, named[0], next_week="next " + named[0] in text)
         return day, day, frozenset()
