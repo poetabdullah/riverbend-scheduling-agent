@@ -20,6 +20,7 @@ paths:
 **System prompt**
 - Lives in its own versioned file under `prompts/`, not inlined in code. Structure: role, hard rules each with its reason (the model generalises better knowing why), XML-tagged sections, short examples for edge cases (multiple appointments, type-change reschedule, unknown plan, emergency).
 - No facts from the seed in the prompt text; they arrive through tools.
+- Editing the prompt or a tool definition fails the cassette hash check (R-150) until the scenarios are re-recorded, which needs live calls. Ask the user first.
 
 **Tool descriptions**
 - Written like docs for a new engineer: what it does, when to use it and when not to, what each error code means. Return only the fields the agent needs.
