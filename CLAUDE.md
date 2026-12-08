@@ -42,6 +42,12 @@ Chat with the agent: `make chat` (needs `ANTHROPIC_API_KEY` in `.env`; see `.env
 - PR body: what/why, R-IDs, test evidence. The user merges; wait for green CI and approval.
 - Reviews stay local: run the reviewer agents in this session and fix blockers. Never post review output to GitHub (no `gh pr comment`, no review text in PR bodies or commits).
 
+## Hard-won rules (details: `docs/HANDOFF.md`)
+- Live model targets (`smoke-live`, `record-cassettes`, `evals-live`, `live-all`) run only when the user asks in that message. Never read, print or log `.env` or the key.
+- The prompt and tool definitions are tied to every cassette by hash (R-150): editing either fails the suite until re-recorded, which costs credits. Ask first. Never weaken a test to pass.
+- Never poll CI. Open the PR, give the link, stop. `part-1-submission` is the submitted commit: never move, delete or rewrite before it.
+- Verify a reviewer finding against the code before acting. A doc states only what code or test output shows; every directory with logic is under lint, types and tests.
+
 ## Reports
 - Reports ≤10 lines: decisions needed (numbered), then changes (≤5 bullets), then a status line with the run URL. Plans ≤15 lines, one line per commit.
 - No restating instructions, rationale or "then I will". Don't explain what you didn't do unless it blocks something. Nothing to decide: say "No decisions needed." and stop.
@@ -55,4 +61,5 @@ Chat with the agent: `make chat` (needs `ANTHROPIC_API_KEY` in `.env`; see `.env
 - Rules: `.claude/rules/` (engineering, testing, agent-and-prompts, api, docs-and-git)
 - Subagents (read-only, fed a diff file or named files, ≤7 blocker/major findings): `principal-engineer-reviewer` (code diffs), `qa-reviewer` (REQUIREMENTS to code to tests), `system-design-reviewer` (design docs, design phase only); `eval-runner` runs evals
 - Skills: `/verify`, `/assumption`, `/transcript`
+- Starting Part 2: read `docs/HANDOFF.md` first.
 - Public repo: no secrets, no correspondence, no brief text, except the redacted exports in ai-threads/ (R-80, R-81). `.local/` is gitignored scratch.

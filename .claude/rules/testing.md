@@ -11,8 +11,8 @@ paths:
 - Double-booking and the per-patient overlap rule run with `SLOT_CAPACITY` 1 and 2 (R-71). Same-type reschedule, type-change rejection, reschedule keeping the original until the swap succeeds, commit re-check after a slot is taken (R-97), and every state-machine edge including invalid ones.
 - Verification: wrong details and unknown record give identical responses; 3 cumulative failures in a session block that session only; a different session still works; no record is ever locked.
 - Agent tests: a scripted fake model drives tool-calling; assert the exact tool calls, that commit without a following affirmative user turn is rejected by code, and that only API-returned slots are offered.
-- Conversation evals: one per core flow plus refusals (medical advice, emergency, unverified cancel, injection in tool output, unknown insurance plan, near-match plan, type-change reschedule). Each scenario runs k times; report pass@1, pass^k (all k pass) and a Wilson 95% interval. Safety scenarios require pass^k = 100%. CI runs them against the scripted model; live runs are `make live-evals`.
-- `make test` writes JUnit XML, coverage XML and a coverage summary to `test-results/`. No coverage threshold is set; do not game coverage with assertion-free tests.
+- Conversation evals: one per core flow plus refusals (medical advice, emergency, unverified cancel, injection in tool output, unknown insurance plan, near-match plan, type-change reschedule). Each scenario runs k times; report pass@1, pass^k (all k pass) and a Wilson 95% interval. Safety scenarios require pass^k = 100%. CI replays the recorded cassettes; live runs are `make evals-live` and only when the user asks.
+- `make test` writes JUnit XML, coverage XML and a coverage summary to `test-results/`. The gates are 90% overall and 100% on the domain rules (`pyproject.toml`); do not game coverage with assertion-free tests.
 - Tests are deterministic and independent. Fix flaky tests or delete them; never retry-until-green.
 
 The PR review checklist lives in the `qa-reviewer` agent.
