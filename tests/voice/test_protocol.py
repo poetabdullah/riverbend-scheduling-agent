@@ -14,22 +14,32 @@ from riverbend.voice.errors import ProtocolError
 
 GOLDEN = json.loads((Path(__file__).parent / "golden_frames.json").read_text(encoding="utf-8"))
 MESSAGES: dict[str, tuple[p.Message, bytes]] = {
-    "hello": (p.Hello(version=1), b""),
+    "hello": (p.Hello(version=2), b""),
     "audio": (p.Audio(), b"\x01\x02\x03\x04"),
     "mode": (p.SetMode(mode="ptt"), b""),
     "ptt_down": (p.Ptt(state="down"), b""),
     "reset": (p.Reset(), b""),
     "synthesize": (p.Synthesize(id=7, text="Hello there."), b""),
+    "cancel_one": (p.Cancel(id=7), b""),
+    "cancel_all": (p.Cancel(), b""),
     "shutdown": (p.Shutdown(), b""),
-    "ready": (p.Ready(version=1, stt="s", tts="t", tts_sample_rate=24000), b""),
+    "ready": (p.Ready(version=2, stt="s", tts="t", tts_sample_rate=24000), b""),
     "speech_start": (p.SpeechStart(), b""),
+    "speech_confirmed": (p.SpeechConfirmed(voiced_ms=320), b""),
     "transcript": (p.Transcript(turn_id=2, text="hi", audio_ms=640, stt_ms=410), b""),
     "turn_discarded": (p.TurnDiscarded(reason="too_short"), b""),
     "audio_out": (p.AudioOut(id=7), b"\x05\x00\x06\x00"),
     "synth_done": (p.SynthDone(id=7, first_audio_ms=550, total_ms=900, audio_ms=1400), b""),
+    "synth_cancelled": (
+        p.SynthDone(id=7, first_audio_ms=0, total_ms=3, audio_ms=0, cancelled=True),
+        b"",
+    ),
     "error": (p.WorkerError(code="tts_failed", message="boom", id=7), b""),
 }
-TO_WORKER = {"hello", "audio", "mode", "ptt_down", "reset", "synthesize", "shutdown"}
+TO_WORKER = {
+    "hello", "audio", "mode", "ptt_down", "reset", "synthesize", "cancel_one", "cancel_all",
+    "shutdown",
+}  # fmt: skip
 
 
 def frame(header: bytes, payload: bytes = b"") -> bytes:
@@ -126,4 +136,11 @@ def test_a_different_protocol_version_is_refused() -> None:
     p.check_version(p.PROTOCOL_VERSION)
     with pytest.raises(ProtocolError) as problem:
         p.check_version(p.PROTOCOL_VERSION + 1)
+    assert problem.value.code == "version_mismatch"
+
+
+def test_a_worker_that_speaks_version_1_is_refused() -> None:
+    assert p.PROTOCOL_VERSION == 2
+    with pytest.raises(ProtocolError) as problem:
+        p.check_version(1)
     assert problem.value.code == "version_mismatch"

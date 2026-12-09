@@ -1,4 +1,4 @@
-"""The voice server: the page, the origin check and a whole call over a WebSocket (R-164, R-167)."""
+"""The voice server: the page, the origin check and a whole call over a WebSocket (R-164, R-202)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from riverbend.voice.server import create_voice_app, origin_allowed
 from riverbend.voice.session import CallAgent
 from tests.voice.conftest import fake_worker
 from tests.voice.fakes import silence_frame, speech_frame
-from tests.voice.test_session import StubAgent
+from tests.voice.stubs import StubAgent
 
 BASE = "http://localhost:8765"
 # The test client always sends `Host: testserver`; a browser sends the host it connected to.
@@ -54,6 +54,7 @@ def test_the_page_and_its_scripts_are_served_with_a_strict_content_security_poli
         ("/", "text/html"),
         ("/app.js", "text/javascript"),
         ("/app.css", "text/css"),
+        ("/playback.js", "text/javascript"),
         ("/capture-worklet.js", "text/javascript"),
     ):
         response = client.get(path)

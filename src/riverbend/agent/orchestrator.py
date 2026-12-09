@@ -7,10 +7,11 @@ state lives here, not in the model (R-31, R-52, R-135).
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -18,7 +19,10 @@ from zoneinfo import ZoneInfo
 from riverbend.agent.client import ApiClient
 from riverbend.agent.events import (
     FLOW_ABANDONED,
+    FLOW_COMPLETED,
+    READ_BACK_REPEATED,
     REPLY_HAS_MARKDOWN,
+    REPLY_INTERRUPTED,
     REPLY_LENGTH_OVER_TARGET,
     SAFETY_TRIGGER,
     EventLog,
@@ -26,7 +30,7 @@ from riverbend.agent.events import (
 )
 from riverbend.agent.model import Model, ModelError, ModelFailure, Usage
 from riverbend.agent.safety import check_safety, safety_message
-from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES, ConversationState
+from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES, ConversationState, Pending
 from riverbend.agent.tools import ToolBox, ToolResult, ToolTrace, tool_definitions
 from riverbend.agent.voice import has_markdown, over_length_target, sentence_count
 from riverbend.clock import Clock
@@ -58,6 +62,14 @@ class ModelCallStats:
     seconds: float
 
 
+@dataclass(frozen=True)
+class Checkpoint:
+    """A copy of the conversation to return to (state and history)."""
+
+    state: ConversationState
+    history: list[list[dict[str, Any]]]
+
+
 @dataclass
 class Agent:
     model: Model
@@ -73,6 +85,7 @@ class Agent:
     _tools: list[dict[str, Any]] = field(default_factory=list, init=False)
     _box: ToolBox = field(init=False)
     _zone: ZoneInfo = field(init=False)
+    last_reply_was_safety: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         info = self.client.clinic_info()
@@ -107,6 +120,7 @@ class Agent:
         state.today, state.zone_label = local.date(), local.tzname() or ""
         state.notes = []
         kind = check_safety(text)
+        self.last_reply_was_safety = kind is not None
         if kind is not None:
             state.pending = None
             self.events.record(SAFETY_TRIGGER, state.session_id, kind=kind.value)
@@ -121,12 +135,57 @@ class Agent:
             )
         return reply
 
-    def interrupt(self) -> None:
+    def interrupt(self) -> Pending | None:
         """The patient talked over a read-back (voice barge-in): it cannot count as heard, so the
-        pending action is dropped and must be prepared and read back again (R-143)."""
-        if self.state.pending is not None:
+        pending action is dropped and must be prepared and read back again (R-143). Returns the
+        dropped action so the voice layer can read it back again (R-195)."""
+        pending = self.state.pending
+        if pending is not None:
             self.state.pending = None
             self.state.notes.append("The read-back was interrupted, so nothing is pending.")
+        return pending
+
+    def restate(self, pending: Pending) -> None:
+        """An interrupted read-back is being said again: the action is pending once more, and, as
+        after any read-back, only a clear yes in a later turn lets it commit (R-31, R-195). The
+        expiry is the original one, so it never outlives the verification it relies on."""
+        self.state.pending = replace(pending, prepared_turn=self.state.turn)
+        self.events.record(READ_BACK_REPEATED, self.state.session_id, action=pending.action)
+
+    @property
+    def has_pending(self) -> bool:
+        """True if the reply just given is a read-back awaiting the patient's yes."""
+        return self.state.pending is not None
+
+    @property
+    def commits_made(self) -> int:
+        """How many changes have been committed in this conversation (R-197)."""
+        return self.events.names().count(FLOW_COMPLETED)
+
+    def checkpoint(self) -> Checkpoint:
+        """The conversation as it is now, to return to if a turn is cancelled (R-197)."""
+        return Checkpoint(copy.deepcopy(self.state), copy.deepcopy(self._history))
+
+    def rollback(self, checkpoint: Checkpoint) -> None:
+        """Forget everything since `checkpoint`. Changes already made through the API stay made."""
+        self.state.__dict__.update(copy.deepcopy(checkpoint.state).__dict__)
+        self._history[:] = copy.deepcopy(checkpoint.history)
+
+    def trim_last_reply(self, heard: str) -> None:
+        """The patient heard only `heard` of the last reply: that is what the history keeps, as
+        the model would otherwise assume facts the patient never heard (R-200)."""
+        note = (
+            f"{heard} [The patient interrupted here; the rest was not heard.]"
+            if heard
+            else "[The patient interrupted before hearing this reply.]"
+        )
+        if self._history and self._history[-1] and self._history[-1][-1]["role"] == "assistant":
+            self._history[-1][-1]["content"] = note
+        self.events.record(REPLY_INTERRUPTED, self.state.session_id, heard=bool(heard))
+
+    def note(self, event: str, **fields: Any) -> None:
+        """Record a product event from the voice layer (no personal data in `fields`)."""
+        self.events.record(event, self.state.session_id, **fields)
 
     def close(self) -> None:
         """End of conversation: a flow that never finished counts as abandoned."""

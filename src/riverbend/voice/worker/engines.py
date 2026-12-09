@@ -44,8 +44,9 @@ class Tts(Protocol):
     name: str
     sample_rate: int
 
-    def synthesize(self, text: str, on_audio: Callable[[bytes], None]) -> None:
-        """Speak `text`, calling `on_audio` with 16-bit PCM as each piece is ready."""
+    def synthesize(self, text: str, on_audio: Callable[[bytes], bool]) -> None:
+        """Speak `text`, calling `on_audio` with 16-bit PCM as each piece is ready; when it
+        returns False the request was cancelled and synthesis stops."""
         ...
 
 
@@ -155,7 +156,7 @@ class SherpaKokoro:
             load_espeak().phonemes,
         )
 
-    def synthesize(self, text: str, on_audio: Callable[[bytes], None]) -> None:
+    def synthesize(self, text: str, on_audio: Callable[[bytes], bool]) -> None:
         chunks = self.phonemizer.chunks(text)
         if not chunks:
             return
@@ -164,8 +165,7 @@ class SherpaKokoro:
         def piece(samples: np.ndarray, _progress: float) -> int:
             nonlocal delivered
             delivered = True
-            on_audio(_pcm16(samples))
-            return 1  # keep going
+            return 1 if on_audio(_pcm16(samples)) else 0  # 0 stops the engine
 
         import sherpa_onnx
 
@@ -178,7 +178,7 @@ class SherpaKokoro:
             deliver_whole(np.asarray(audio.samples, dtype=np.float32), on_audio)
 
 
-def deliver_whole(samples: np.ndarray, on_audio: Callable[[bytes], None]) -> None:
+def deliver_whole(samples: np.ndarray, on_audio: Callable[[bytes], bool]) -> None:
     """Hand over audio the engine returned in one piece; none at all for a reply is an error."""
     if samples.size == 0:
         raise RuntimeError("the speech engine returned no audio for a non-empty reply")

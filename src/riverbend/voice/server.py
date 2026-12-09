@@ -1,4 +1,4 @@
-"""The voice server: one page, one WebSocket, one call at a time (R-164, R-167).
+"""The voice server: one page, one WebSocket, one call at a time (R-164, R-202).
 
 Binds to 127.0.0.1 and refuses a WebSocket whose Origin is not this server's own host. The worker
 starts with the server (model loading takes several seconds) and is shared by successive calls.
@@ -120,6 +120,7 @@ def _add_page_routes(app: FastAPI) -> None:
         ("/", "index.html", "text/html"),
         ("/app.css", "app.css", "text/css"),
         ("/app.js", "app.js", "text/javascript"),
+        ("/playback.js", "playback.js", "text/javascript"),
         ("/capture-worklet.js", "capture-worklet.js", "text/javascript"),
     ):
         app.add_api_route(path, handler(name, media_type), methods=["GET"])

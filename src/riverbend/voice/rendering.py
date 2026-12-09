@@ -74,6 +74,12 @@ _COMMA_NUMBER = re.compile(r"\b\d{1,3}(?:,\d{3})+\b")
 _DOLLARS = re.compile(r"\$(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?")
 _PERCENT = re.compile(r"(\d+)(?:\.(\d+))?\s?%")
 _NUMBER = re.compile(r"\b(\d+)(?:\.(\d+))?\b")
+# Emergency and crisis lines are said digit by digit: "nine one one", never "nine hundred eleven".
+# Only a number standing alone: the same digits inside a code or a reference (HO-1NY988) belong
+# to it.
+_SERVICE_NUMBER = re.compile(
+    r"(?<![A-Za-z0-9-])(?<!\d[.,])(911|988)(?![A-Za-z0-9]|-[A-Za-z0-9]|[.,]\d|\s?%)"
+)
 _NEGATIVE = re.compile(r"(?<![\w])-(?=\d)")
 _PLUS = re.compile(r"(?<=\d)\+")
 _SYMBOLS: Final = {"<": " less than ", ">": " more than ", "~": " about ", "°": " degree ",
@@ -245,8 +251,16 @@ def _dollars(match: re.Match[str]) -> str:
     return spoken + (f" and {say_integer(match[2])} cents" if match[2] else "")
 
 
+def contains_code(text: str) -> bool:
+    """True if `text` holds a confirmation code or handoff reference, however it is written."""
+    if _HANDOFF.search(text) or _CODE.search(text):
+        return True
+    return any(_spelled_run(match) != match[0] for match in _SPELLED_RUN.finditer(text))
+
+
 def render_for_speech(text: str) -> str:
     """The same sentence with every number, time, date, phone number and code written as words."""
+    text = _SERVICE_NUMBER.sub(lambda m: digits(m[1]), text)
     text = _HANDOFF.sub(lambda m: spell(m[0].replace("-", "")), text)
     text = _ISO_DATETIME.sub(_iso_datetime, text)
     text = _ISO_DATE.sub(_iso_date, text)

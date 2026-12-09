@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from riverbend.voice.errors import ProtocolError
 
-PROTOCOL_VERSION: Final = 1
+PROTOCOL_VERSION: Final = 2  # 2: the worker hears while it speaks; cancel, speech_confirmed
 MAX_FRAME_BYTES: Final = 1 << 20
 MIC_SAMPLE_RATE: Final = 16_000
 MAX_TEXT_CHARS: Final = 2_000
@@ -62,6 +62,13 @@ class Synthesize(_Message):
     text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
 
 
+class Cancel(_Message):
+    """Stop synthesizing: request `id`, or every queued and running request when `id` is None."""
+
+    type: Literal["cancel"] = "cancel"
+    id: int | None = None
+
+
 class Shutdown(_Message):
     type: Literal["shutdown"] = "shutdown"
 
@@ -77,6 +84,13 @@ class Ready(_Message):
 
 class SpeechStart(_Message):
     type: Literal["speech_start"] = "speech_start"
+
+
+class SpeechConfirmed(_Message):
+    """The patient's speech has lasted long enough to count as speech (not a cough or a click)."""
+
+    type: Literal["speech_confirmed"] = "speech_confirmed"
+    voiced_ms: int
 
 
 class Transcript(_Message):
@@ -105,6 +119,7 @@ class SynthDone(_Message):
     first_audio_ms: int
     total_ms: int
     audio_ms: int
+    cancelled: bool = False
 
 
 class WorkerError(_Message):
@@ -115,10 +130,18 @@ class WorkerError(_Message):
 
 
 ToWorker = Annotated[
-    Hello | Audio | SetMode | Ptt | Reset | Synthesize | Shutdown, Field(discriminator="type")
+    Hello | Audio | SetMode | Ptt | Reset | Synthesize | Cancel | Shutdown,
+    Field(discriminator="type"),
 ]
 FromWorker = Annotated[
-    Ready | SpeechStart | Transcript | TurnDiscarded | AudioOut | SynthDone | WorkerError,
+    Ready
+    | SpeechStart
+    | SpeechConfirmed
+    | Transcript
+    | TurnDiscarded
+    | AudioOut
+    | SynthDone
+    | WorkerError,
     Field(discriminator="type"),
 ]
 Message = (
@@ -128,9 +151,11 @@ Message = (
     | Ptt
     | Reset
     | Synthesize
+    | Cancel
     | Shutdown
     | Ready
     | SpeechStart
+    | SpeechConfirmed
     | Transcript
     | TurnDiscarded
     | AudioOut

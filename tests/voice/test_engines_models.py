@@ -30,6 +30,12 @@ from tests.voice.conftest import run
 from tests.voice.fakes import silence_frame
 
 pytestmark = pytest.mark.voice_models
+
+
+def _keep(_pcm: bytes) -> bool:
+    return True
+
+
 SENTENCE = "Your appointment is booked for Monday at noon."
 
 
@@ -46,7 +52,12 @@ def to_16k(pcm_24k: bytes) -> bytes:
 
 def speak(tts: SherpaKokoro, text: str) -> bytes:
     pieces: list[bytes] = []
-    tts.synthesize(text, pieces.append)
+
+    def collect(pcm: bytes) -> bool:
+        pieces.append(pcm)
+        return True
+
+    tts.synthesize(text, collect)
     return to_16k(b"".join(pieces))
 
 
@@ -110,7 +121,7 @@ def test_a_whole_call_over_the_websocket_with_the_real_worker_and_a_stub_agent()
 
     from riverbend.voice.server import create_voice_app
     from riverbend.voice.session import CallAgent
-    from tests.voice.test_session import StubAgent
+    from tests.voice.stubs import StubAgent
 
     paths = ModelPaths(models_dir())
     paths.require()
@@ -191,7 +202,7 @@ def test_the_seed_the_recorded_replies_and_made_up_sentences_are_spoken_in_full(
     for text in texts:
         rendered = render_for_speech(text)
         assert all(phonemes for _, phonemes in tts.phonemizer.words(rendered)), text
-        tts.synthesize(rendered, lambda _pcm: None)
+        tts.synthesize(rendered, _keep)
     assert dict(tts.phonemizer.dropped) == {}  # espeak-ng wrote no symbol the engine has not got
     err = capfd.readouterr().err
     assert sorted(line for line in err.splitlines() if SKIPPED in line) == []
@@ -210,8 +221,9 @@ def test_a_sentence_of_known_words_sounds_the_same_by_phonemes_as_by_text() -> N
     tts._tts.generate(sentence, sid=3, speed=1.0, callback=keep)
     by_phonemes: list[int] = []
 
-    def keep_pcm(pcm: bytes) -> None:
+    def keep_pcm(pcm: bytes) -> bool:
         by_phonemes.append(len(pcm) // 2)
+        return True
 
     tts.synthesize(sentence, keep_pcm)
     assert abs(sum(by_text) - sum(by_phonemes)) < 0.05 * sum(

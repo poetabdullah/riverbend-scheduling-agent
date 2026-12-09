@@ -19,6 +19,10 @@ HANDOFF = "handoff"
 SAFETY_TRIGGER = "safety_trigger"
 REPLY_HAS_MARKDOWN = "reply_has_markdown"  # a defect: the evals fail on it
 REPLY_LENGTH_OVER_TARGET = "reply_length_over_target"  # a target, counted but never a gate
+REPLY_INTERRUPTED = "reply_interrupted"  # the patient talked over a reply (voice, A-43)
+READ_BACK_REPEATED = "read_back_repeated"  # an interrupted read-back was said again
+CODE_NOT_DELIVERED = "code_not_delivered"  # a confirmation code the patient never heard in full
+TURN_MERGED = "turn_merged"  # speech while thinking: two utterances became one turn
 
 
 def initials(name: str) -> str:

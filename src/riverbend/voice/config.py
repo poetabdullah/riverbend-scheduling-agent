@@ -41,6 +41,7 @@ class VoiceSettings:
                 min_utterance_ms=_whole_number(
                     environ, "VOICE_MIN_UTTERANCE_MS", defaults.min_utterance_ms, 50
                 ),
+                barge_in_ms=_whole_number(environ, "VOICE_BARGE_IN_MS", defaults.barge_in_ms, 50),
             ),
             port=_whole_number(environ, "VOICE_PORT", DEFAULT_PORT, 1024),
         )

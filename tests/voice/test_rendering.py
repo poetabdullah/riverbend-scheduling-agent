@@ -20,6 +20,7 @@ from riverbend.voice.rendering import (
     cardinal,
     clock,
     clock_24h,
+    contains_code,
     digits,
     ordinal,
     render_for_speech,
@@ -293,3 +294,41 @@ def test_a_digit_in_another_form_is_said_and_never_crashes(text: str) -> None:
     assert chunks
     assert not re.search(r"\d", "".join(chunks))
     assert digits("\u00b2\u0663") == "two three"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Your code is SGPMHB10.", "Your reference is HO-4K7X2M.",
+     "Your code is S, G, P, M, H, B, one, zero.", "SGPMHB10 is it"],
+)  # fmt: skip
+def test_a_code_is_found_however_it_is_written(text: str) -> None:
+    assert contains_code(text)
+
+
+@pytest.mark.parametrize(
+    "text", ["Monday 14 December at 12:00 PM.", "one, two, three, four, five, six", "Hello there."]
+)
+def test_ordinary_sentences_hold_no_code(text: str) -> None:
+    assert not contains_code(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "spoken"),
+    [
+        ("call 911 now", "call nine one one now"),
+        ("call or text 988.", "call or text nine eight eight."),
+        ("dial 911, or 988 for a crisis", "dial nine one one, or nine eight eight for a crisis"),
+        ("a code of 9110", "a code of nine thousand one hundred ten"),
+        ("1,911 visits", "one thousand nine hundred eleven visits"),
+        ("911.5 miles", "nine hundred eleven point five miles"),
+        ("98.8%", "ninety eight point eight percent"),
+        ("room 911 on floor 9", "room nine one one on floor nine"),
+        (
+            "your reference is HO-1NY988.",
+            "your reference is H as in Hotel, O as in Oscar, one, N as in November, "
+            "then Y as in Yankee, nine, eight, eight.",
+        ),
+    ],
+)
+def test_the_emergency_and_crisis_numbers_are_said_digit_by_digit(text: str, spoken: str) -> None:
+    assert render_for_speech(text) == spoken

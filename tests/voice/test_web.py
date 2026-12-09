@@ -123,3 +123,12 @@ def test_the_worklet_turns_a_tone_into_16_khz_frames_of_512_samples(input_rate: 
     assert abs(seen["frames"] - 16_000 // 512) <= 1  # one second of audio
     assert 0.45 * 32767 < seen["peak"] < 0.55 * 32767  # a 0.5-amplitude tone stays near half scale
     assert abs(seen["crossings"] - 440) <= 6  # the pitch survives the downsampling
+
+
+def test_the_page_obeys_the_servers_duck_unduck_and_stop_and_reports_playback_progress() -> None:
+    script = read("app.js")
+    for message in ('case "duck"', 'case "unduck"', 'case "stop"', 'case "segment"'):
+        assert message in script
+    assert 'type: "progress"' in script
+    assert "playback.stop()" in script
+    assert 'import { Playback } from "/playback.js"' in script

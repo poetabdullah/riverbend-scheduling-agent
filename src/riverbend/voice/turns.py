@@ -24,10 +24,11 @@ class TurnConfig:
     silence_ms: int = 700
     min_utterance_ms: int = 300
     max_utterance_ms: int = 30_000
+    barge_in_ms: int = 300  # speech this long counts as speech, not a cough (A-43)
     pre_roll_ms: int = 320
 
     def __post_init__(self) -> None:
-        if min(self.silence_ms, self.min_utterance_ms, self.max_utterance_ms) < 1:
+        if min(self.silence_ms, self.min_utterance_ms, self.max_utterance_ms, self.barge_in_ms) < 1:
             raise ValueError("turn thresholds must be positive")
         if self.pre_roll_ms < 0:
             raise ValueError("the pre-roll cannot be negative")
@@ -36,6 +37,11 @@ class TurnConfig:
 @dataclass(frozen=True)
 class SpeechStarted:
     pass
+
+
+@dataclass(frozen=True)
+class SpeechConfirmed:
+    voiced_ms: int
 
 
 @dataclass(frozen=True)
@@ -49,7 +55,7 @@ class TurnDropped:
     reason: Literal["too_short"]
 
 
-TurnEvent = SpeechStarted | TurnEnded | TurnDropped
+TurnEvent = SpeechStarted | SpeechConfirmed | TurnEnded | TurnDropped
 FRAME_MS: Final = FRAME_SAMPLES * 1000 // SAMPLE_RATE
 
 
@@ -63,6 +69,7 @@ class TurnDetector:
         self._active = False
         self._voiced = 0
         self._silent = 0
+        self._confirmed = False
 
     def set_mode(self, mode: Literal["auto", "ptt"]) -> None:
         self.reset()
@@ -74,6 +81,7 @@ class TurnDetector:
         self._active = False
         self._voiced = 0
         self._silent = 0
+        self._confirmed = False
 
     def feed(self, frame: bytes, speech: bool) -> list[TurnEvent]:
         """One 32 ms frame and the voice-activity flag for it."""
@@ -92,15 +100,23 @@ class TurnDetector:
             self._frames = list(self._pre_roll)
             self._pre_roll.clear()
             self._active, self._voiced, self._silent = True, 1, 0
-            return [SpeechStarted()]
+            return [SpeechStarted(), *self._confirm()]
         self._frames.append(frame)
         self._voiced, self._silent = (
             (self._voiced + 1, 0) if speech else (self._voiced, self._silent + 1)
         )
+        events = self._confirm()
         too_long = len(self._frames) * FRAME_MS >= self.config.max_utterance_ms
         if self._silent * FRAME_MS >= self.config.silence_ms or too_long:
-            return [self._finish()]
-        return []
+            events.append(self._finish())
+        return events
+
+    def _confirm(self) -> list[TurnEvent]:
+        """One `SpeechConfirmed` per utterance, once the voiced audio is long enough."""
+        if self._confirmed or self._voiced * FRAME_MS < self.config.barge_in_ms:
+            return []
+        self._confirmed = True
+        return [SpeechConfirmed(self._voiced * FRAME_MS)]
 
     def press(self) -> list[TurnEvent]:
         """Push-to-talk key down. Ignored in automatic mode."""
