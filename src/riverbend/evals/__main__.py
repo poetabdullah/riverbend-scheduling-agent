@@ -23,8 +23,8 @@ from pathlib import Path
 
 import anthropic
 
+from riverbend.agent.factory import model_name
 from riverbend.agent.model import AnthropicModel, Model
-from riverbend.cli import model_name
 from riverbend.config import load_env
 from riverbend.evals.cassette import Cassette
 from riverbend.evals.catalogue import build_scenarios

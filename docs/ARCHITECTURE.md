@@ -3,7 +3,7 @@
 How the scheduling assistant is put together, how it calls the API, what controls each risk and what was measured. Requirement IDs (R-nn) and decision IDs (A-nn) point into [REQUIREMENTS.md](REQUIREMENTS.md) and [ASSUMPTIONS.md](ASSUMPTIONS.md).
 
 ## Components
-Dependency direction is one way: interfaces (CLI now, voice later) call the agent core, which calls the API client, which calls the API, which calls the domain. The agent core knows nothing about text or voice (R-09).
+Dependency direction is one way: interfaces (the text CLI and the browser voice server, `docs/VOICE.md`) call the agent core, which calls the API client, which calls the API, which calls the domain. The agent core knows nothing about text or voice (R-09).
 
 ```
  CLI / voice            I/O only: read a line, print a reply
@@ -18,6 +18,9 @@ Dependency direction is one way: interfaces (CLI now, voice later) call the agen
       |
  SQLite + data/seed.json
 ```
+
+## Voice
+The voice interface sits beside the CLI and calls the same `Agent.handle`; speech runs in one worker subprocess that knows nothing of the agent (`docs/VOICE.md`, A-32, A-33). All state is in one process (the agent's conversation state, the call state) and in the API's database, so there is no queue, cache or shared store to run. Redis (or another shared store) would be needed only to run several voice server instances behind a load balancer, because a call's conversation state and pending action would then have to be visible to whichever instance takes the next request.
 
 ## How the agent calls the API
 The agent core talks to the API only through `ApiClient`, which wraps an `httpx2.Client`. By default the CLI mounts the FastAPI app in-process (Starlette's `TestClient`, an `httpx2.Client` that needs no server); `--api-url` points the same client at a running `make run-api`. Tests use the in-process client too. The agent loop is synchronous: one conversation, one request at a time. A voice server would run one agent per call (Part 2).

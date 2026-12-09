@@ -1,0 +1,27 @@
+"""Voice-layer errors: one hierarchy, a stable string code on each (engineering rules)."""
+
+from __future__ import annotations
+
+
+class VoiceError(Exception):
+    """Base of every voice error; `code` is stable and safe to show or log."""
+
+    code = "voice_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class ProtocolError(VoiceError):
+    """A frame or message broke the worker protocol (A-33)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class WorkerUnavailable(VoiceError):
+    """The speech worker did not start, did not answer, or exited (R-161)."""
+
+    code = "worker_unavailable"

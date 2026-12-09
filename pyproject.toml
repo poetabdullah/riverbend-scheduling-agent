@@ -13,14 +13,20 @@ dependencies = [
     "anthropic>=0.40",
     "fastapi>=0.115",
     "httpx2>=2.17.1",
+    "numpy>=2.0",
     "pydantic>=2.8",
     "python-dotenv>=1.2.4",
+    # Version 2.0.4 ships no Intel-macOS wheel (A-32); the pin and required-environments below keep
+    # the lock on a release that installs on the maintainer's machine.
+    "sherpa-onnx==2.0.3",
     "sqlalchemy>=2.0",
     "uvicorn>=0.30",
+    "websockets>=13",
 ]
 
 [project.scripts]
 riverbend = "riverbend.cli:main"
+riverbend-voice = "riverbend.voice.main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/riverbend"]
@@ -57,6 +63,7 @@ dev = [
 default-groups = ["dev"]
 package = true
 required-version = "==0.13.12"
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]
 
 [tool.ruff]
 line-length = 100
@@ -82,6 +89,12 @@ explicit_package_bases = true
 module = "tests.contract.*"
 disallow_any_generics = false
 
+# sherpa-onnx ships no type stubs or py.typed marker. It is imported in one file
+# (voice/worker/engines.py), behind interfaces that are typed.
+[[tool.mypy.overrides]]
+module = "sherpa_onnx"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 pythonpath = ["src", "scripts"]
 testpaths = ["tests"]
@@ -102,6 +115,8 @@ markers = [
     "smoke: built package works; may use network",
     "regression: one test per fixed bug",
     "live: calls a real model; manual only (make evals-live)",
+    "voice: speech worker protocol, turn detection and the call session; fake speech engines",
+    "voice_models: needs the downloaded speech models; manual only (make voice-models-test)",
 ]
 
 [tool.coverage.run]

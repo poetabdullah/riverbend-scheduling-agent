@@ -1,0 +1,137 @@
+"""The voice server: the page, the origin check and a whole call over a WebSocket (R-164, R-167)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
+from starlette.websockets import WebSocketDisconnect
+
+from riverbend.voice.server import create_voice_app, origin_allowed
+from riverbend.voice.session import CallAgent
+from tests.voice.conftest import fake_worker
+from tests.voice.fakes import silence_frame, speech_frame
+from tests.voice.test_session import StubAgent
+
+BASE = "http://localhost:8765"
+# The test client always sends `Host: testserver`; a browser sends the host it connected to.
+ORIGIN = {"origin": BASE, "host": "localhost:8765"}
+
+
+def build(mode: str = "ok", stt: list[str] | None = None) -> TestClient:
+    def factory() -> tuple[CallAgent, str]:
+        return StubAgent(), "Hello there."
+
+    app = create_voice_app(fake_worker(mode, stt), factory, silence_ms=200)
+    return TestClient(app, base_url=BASE)
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with build(stt=["book a visit"]) as running:
+        yield running
+
+
+def read_until(socket: WebSocketTestSession, kind: str) -> dict[str, Any]:
+    """Read frames until a JSON message of this type arrives (binary audio is skipped)."""
+    while True:
+        frame = socket.receive()
+        if frame.get("text") is not None:
+            message: dict[str, Any] = json.loads(frame["text"])
+            if message["type"] == kind:
+                return message
+
+
+def test_the_page_and_its_scripts_are_served_with_a_strict_content_security_policy(
+    client: TestClient,
+) -> None:
+    for path, media in (
+        ("/", "text/html"),
+        ("/app.js", "text/javascript"),
+        ("/app.css", "text/css"),
+        ("/capture-worklet.js", "text/javascript"),
+    ):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(media)
+        assert "default-src 'none'" in response.headers["content-security-policy"]
+        assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("origin", "host", "allowed"),
+    [
+        ("http://localhost:8765", "localhost:8765", True),
+        ("http://127.0.0.1:8765", "127.0.0.1:8765", True),
+        ("http://[::1]:8765", "[::1]:8765", True),
+        (None, "localhost:8765", False),
+        ("http://localhost:8765", None, False),
+        ("http://evil.example", "localhost:8765", False),
+        ("http://evil.example", "evil.example", False),
+        ("http://localhost:9999", "localhost:8765", False),
+    ],
+)
+def test_only_a_page_served_by_this_server_may_open_the_socket(
+    origin: str | None, host: str | None, allowed: bool
+) -> None:
+    assert origin_allowed(origin, host) is allowed
+
+
+def test_a_socket_without_a_local_origin_is_refused(client: TestClient) -> None:
+    for headers in (
+        {"host": "localhost:8765"},
+        {"origin": "http://evil.example", "host": "localhost:8765"},
+    ):
+        with (
+            pytest.raises(WebSocketDisconnect) as refused,
+            client.websocket_connect("/ws", headers=headers),
+        ):
+            pass
+        assert refused.value.code == 1008
+
+
+def test_a_whole_call_greeting_turn_reply_and_metrics(client: TestClient) -> None:
+    with client.websocket_connect("/ws", headers=ORIGIN) as socket:
+        assert read_until(socket, "ready")["sample_rate"] == 24000
+        read_until(socket, "reply_done")
+        socket.send_text(json.dumps({"type": "playback_done"}))
+        for _ in range(6):
+            socket.send_bytes(speech_frame())
+        for _ in range(9):
+            socket.send_bytes(silence_frame())
+        assert read_until(socket, "transcript")["text"] == "book a visit"
+        assert read_until(socket, "reply")["text"] == "Booked. Anything else?"
+        assert "first_answer_audio_ms" in read_until(socket, "metrics")
+        socket.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_a_second_caller_is_told_the_line_is_busy(client: TestClient) -> None:
+    with client.websocket_connect("/ws", headers=ORIGIN) as first:
+        read_until(first, "ready")
+        with client.websocket_connect("/ws", headers=ORIGIN) as second:
+            busy = read_until(second, "error")
+            assert busy["code"] == "busy"
+        first.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_garbage_from_the_browser_is_ignored_and_the_call_goes_on(client: TestClient) -> None:
+    with client.websocket_connect("/ws", headers=ORIGIN) as socket:
+        read_until(socket, "ready")
+        socket.send_text("not json")
+        socket.send_text(json.dumps(["a", "list"]))
+        socket.send_text(json.dumps({"type": "mystery"}))
+        read_until(socket, "reply_done")
+        socket.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_a_worker_that_dies_mid_call_tells_the_caller_and_ends_the_call() -> None:
+    with (
+        build("crash_on_synth") as crashing,
+        crashing.websocket_connect("/ws", headers=ORIGIN) as socket,
+    ):
+        error = read_until(socket, "error")
+        assert "speech worker stopped" in error["message"]

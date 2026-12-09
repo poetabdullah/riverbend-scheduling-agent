@@ -6,23 +6,24 @@ import argparse
 import os
 import secrets
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 
-import anthropic
 import httpx2 as httpx
 
 from riverbend.agent.client import ApiClient, ApiProblem
-from riverbend.agent.model import DEFAULT_MODEL, AnthropicModel, Model
+from riverbend.agent.factory import (
+    anthropic_model,
+    http_client,
+    model_name,
+    pending_ttl_minutes,
+)
+from riverbend.agent.model import DEFAULT_MODEL, Model
 from riverbend.agent.orchestrator import Agent
 from riverbend.agent.prompt import load_system_prompt
-from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES
 from riverbend.clock import Clock, SystemClock
 from riverbend.config import load_env
 
 EXIT_WORDS = {"quit", "exit", "bye", "goodbye"}
-# The API may hold a slowed verification for up to 30 seconds (A-28); the client must wait longer,
-# or a slowed patient would be told the system is unreachable.
-API_TIMEOUT_SECONDS = 60
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,34 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _http_client(api_url: str | None) -> httpx.Client:
-    if api_url:
-        return httpx.Client(base_url=api_url, timeout=API_TIMEOUT_SECONDS)
-    from fastapi.testclient import TestClient  # in-process transport: an httpx.Client, no server
-
-    from riverbend.api.app import create_app
-
-    # An unexpected server error becomes a JSON 500 the agent can read, not a crash of the chat.
-    return TestClient(create_app(), raise_server_exceptions=False)
-
-
-def model_name(argument: str | None, environ: Mapping[str, str]) -> str:
-    """--model beats RIVERBEND_MODEL, which beats the default (R-136)."""
-    return argument or environ.get("RIVERBEND_MODEL") or DEFAULT_MODEL
-
-
-def pending_ttl_minutes(environ: Mapping[str, str]) -> int:
-    """How long a prepared change waits for the patient's yes (PENDING_TTL_MINUTES, R-31)."""
-    raw = environ.get("PENDING_TTL_MINUTES", "").strip()
-    if not raw:
-        return DEFAULT_PENDING_TTL_MINUTES
-    if not raw.isdigit() or int(raw) < 1:
-        raise ValueError("PENDING_TTL_MINUTES must be a whole number of minutes, at least 1")
-    return int(raw)
-
-
 def _anthropic_model(name: str | None) -> Model:
-    return AnthropicModel(anthropic.Anthropic(), model_name(name, os.environ))
+    return anthropic_model(model_name(name, os.environ), os.environ)
 
 
 def main(
@@ -86,7 +61,7 @@ def main(
     except ValueError as problem:
         write(str(problem))
         return 2
-    client = ApiClient(http or _http_client(args.api_url), f"cli-{secrets.token_urlsafe(16)}")
+    client = ApiClient(http or http_client(args.api_url), f"cli-{secrets.token_urlsafe(16)}")
     try:
         agent = Agent(
             model or _anthropic_model(args.model),

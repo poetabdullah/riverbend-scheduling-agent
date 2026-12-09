@@ -62,6 +62,7 @@ Every rule has a requirement row in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 | Part | What it is | How to use it |
 |---|---|---|
 | **Chat agent** | The assistant itself, in your terminal. Uses a real language model. | `make chat` (needs an API key) |
+| **Voice (early version)** | The same agent by voice in your browser, with speech recognition and synthesis running locally. One turn at a time for now. See [docs/VOICE.md](docs/VOICE.md). | `make voice-models`, then `make voice` (needs an API key) |
 | **Mock scheduling API** | A FastAPI service over SQLite with all ten scheduling capabilities and every business rule. Interactive docs at `/docs`. | `make run-api` |
 | **Offline demos** | Watch every recorded conversation replay on screen, or try the API by hand with a fixed clock. No key, no cost. | `make demo`, `make demo-api` |
 | **Tests and evals** | Unit, property, contract, agent, conversation-eval, smoke and regression tests, all offline. | `make ci` |
@@ -70,7 +71,7 @@ Every rule has a requirement row in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 ```
  patient types text
         |
-   terminal chat (cli.py)          voice will sit beside this in Part 2
+   terminal chat (cli.py)          browser voice (voice/), same core
         |
    agent core ........ the model PROPOSES: it picks tools and words the replies
         |              code DISPOSES: safety check, read-back + yes gate, verification
@@ -140,6 +141,13 @@ Use **fictional names and dates of birth** only. The chat uses the real clock, s
 
 To start over with an empty database, delete `data/riverbend.db`.
 
+
+### 2b. Talk to the agent (voice, early version; needs your API key)
+```bash
+make voice-models     # once: downloads about 830 MB of speech models, each checked against a pinned hash
+make voice            # then open http://localhost:8765 in Chrome, Edge or Firefox and press Start call
+```
+The page asks for the microphone, the assistant greets you, and you speak; it answers aloud. Pause for about 0.7 seconds to end your turn, or switch to **Push to talk** (hold the button or Space) if automatic turn detection misbehaves. Speech recognition and synthesis run on your machine; only the text goes to the model. This early version handles one turn at a time: it does not yet stop talking when you interrupt, reprompt after silence, or spell codes out. What exists and what is measured is in [docs/VOICE.md](docs/VOICE.md).
 ### 3. Use the scheduling API on its own
 ```bash
 make run-api                              # http://127.0.0.1:8000, docs at /docs
@@ -201,6 +209,10 @@ Copy `.env.example` to `.env`; the file is read only by the command-line entry p
 | `SESSION_ATTEMPT_LIMIT` | `3` | Failed verifications before a session is refused |
 | `GLOBAL_FAILURES_PER_MINUTE` | `10` | Failures per minute before verification is slowed for everyone |
 | `EVAL_RUNS` | `5` | Repeats per scenario in the live evals (see docs/TESTING.md) |
+| `RIVERBEND_VOICE_MODELS` | `~/.cache/riverbend/voice-models` | Where `make voice-models` puts the speech models and the voice worker reads them |
+| `VOICE_SILENCE_MS` | `700` | How long a pause ends your spoken turn (automatic mode) |
+| `VOICE_MIN_UTTERANCE_MS` | `300` | Speech shorter than this is ignored as a cough or click |
+| `VOICE_PORT` | `8765` | Port of the voice page (`--port` overrides it) |
 
 ## How it is checked
 The model proposes; deterministic code disposes. Booking, cancelling, rescheduling and confirming each take two steps (prepare, then commit), and the commit is refused in code unless the patient's next message is a clear yes. Emergencies and self-harm wording get 911 and 988 before the model sees the message. The API refuses double-booking, past or out-of-hours slots, type changes on reschedule and unverified changes whatever the agent says.

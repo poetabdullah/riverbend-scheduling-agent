@@ -1,0 +1,73 @@
+# Voice
+
+The same agent core, spoken to in a browser. This file states only what the code and tests show. It is the **walking skeleton** ([019]): one turn at a time, no interruption handling. Later changes add barge-in, silence handling, holding phrases and spoken forms of codes and dates, and extend this file.
+
+## What exists
+```
+ browser page                       voice server (Python 3.15)                 speech worker (subprocess)
+ getUserMedia (echo cancel,   WS    session: listening -> thinking -> speaking   VAD (Silero) + turn rule
+ noise suppress, auto gain) -------> frames in; agent.handle in a thread   pipe  STT (Parakeet 0.6B v2 int8)
+ 16 kHz mono PCM, 32 ms      <------- transcript, reply, 24 kHz speech  <-------> TTS (Kokoro v1.0 fp32)
+ plays 24 kHz PCM                    the same Agent.handle as the text CLI        sherpa-onnx, no network
+```
+- `src/riverbend/voice/` is the interface layer, beside `cli.py`; neither imports the other (`tests/voice/test_layering_voice.py`). The agent core, the API and the rules are shared: a spoken turn calls `Agent.handle` exactly like a typed line (R-166, `tests/voice/test_main.py`).
+- `riverbend-voice` (`make voice`) starts the server and spawns the worker (R-161). The worker gets a minimal environment and never the API key (`worker_environment`).
+- The server listens on 127.0.0.1 and refuses a WebSocket whose `Origin` is not its own host (R-167).
+
+## Providers (all local except Claude)
+| Job | What | Notes |
+|---|---|---|
+| Voice activity | Silero VAD through sherpa-onnx | One 32 ms frame at a time |
+| Speech to text | NVIDIA Parakeet TDT 0.6B v2, int8, through sherpa-onnx | Offline (whole utterance), English |
+| Text to speech | Kokoro multi-lang v1.0, fp32, speaker `af_heart`, through sherpa-onnx | Streams a piece per sentence |
+| Language model | Claude, through the existing agent core | The only hosted model |
+
+Models come from `make voice-models`, which checks each archive against a SHA-256 pinned in `scripts/fetch_voice_models.py` (R-168).
+
+## Why one interpreter and a worker subprocess (A-32)
+The brief fixes local open-source speech models, one process and a worker. On this machine (2019 Intel Mac, no Apple silicon, no NVIDIA) wheels decide what can run:
+- `onnxruntime` 1.24 and later has no macOS x86_64 wheel; 1.23.2 is the last and covers Python 3.10 to 3.13 only. `torch` stops at 2.2.2 on Intel macOS. Pipecat 1.18 requires `onnxruntime>=1.24.3`; Pipecat 0.0.108 installs only on 3.13 or earlier. Smart Turn v3 runs through `onnxruntime`, so it cannot run on 3.14 or 3.15 here.
+- `sherpa-onnx` 2.0.3 ships Intel-macOS wheels for 3.14 and 3.15 and bundles its own runtime, so VAD, recognition and synthesis run on the project's Python. Version 2.0.4 has none; `pyproject.toml` pins 2.0.3 and declares the Intel-macOS environment so a relock cannot drift.
+- Pipecat is not used. The frame loop is a small state machine (`voice/turns.py`, `voice/session.py`).
+- A worker subprocess is kept: inference stays off the server's event loop, a crash is contained, and the protocol is the seam where a Smart Turn sidecar on Python 3.13 could be added later.
+
+**Correction.** My first feasibility table said `sherpa-onnx` had no 3.14 or 3.15 wheel for Intel macOS, which led to a plan for a second, Python 3.13 interpreter. That was wrong (I had read the file list of 2.0.4). It was re-checked on 9 December 2026, the 3.13 plan was dropped, and A-32 records the revised decision.
+
+## The worker protocol (A-33, R-163)
+Length-prefixed frames over the worker's standard input and output: a JSON header (`type` plus fields) and an optional PCM payload, version 1, versions checked in `hello`/`ready`. The messages are documented in the `voice/protocol.py` docstring and pinned by `tests/voice/golden_frames.json`, which was built with `struct` and `json` separately from the encoder and is checked in both directions. The worker's real stdout is moved to a private descriptor, so a library that prints cannot corrupt the stream. A fake worker (`tests/voice/fake_worker.py`) speaks the same protocol, so the server tests run with no models and no audio device.
+
+## Turn taking (A-35, R-165)
+- **Automatic (default).** Silero marks speech; the turn ends after 700 ms of silence (`VOICE_SILENCE_MS`); speech with under 300 ms voiced is dropped (`VOICE_MIN_UTTERANCE_MS`); a turn is cut at 30 s; 320 ms before the first speech frame is kept. These are starting values, not tuned.
+- **Push to talk.** The page switch (or `mode` message) makes the turn the audio between button or Space down and up; the VAD is ignored. It exists as the fallback if automatic detection misbehaves in a demonstration.
+- Smart Turn is not used (A-32).
+
+## Latency
+**Measured components** (`make voice-bench`, 5 runs, 9 December 2026, Intel i7-9750H, Python 3.15, models loaded, other apps open so the load average was about 4):
+
+| Step | Median | Worst | Note |
+|---|---|---|---|
+| TTS, short sentence, first audio | 0.52 s | 0.54 s | 1.4 s of speech, 0.36x real time |
+| TTS, two sentences, first audio | 1.30 s | 1.32 s | 7.6 s of speech, 0.38x real time |
+| STT, 5 s clip | 0.35 s | 0.37 s | the clip is synthetic speech, not a human voice |
+| Peak memory, both engines in one process | 1.94 GB | | VAD not included |
+
+**End to end.** The page shows, for every turn, the wait for silence (the configured threshold), recognition time, agent time, time to the first synthesized audio, and their sum as "first answer audio". That sum is computed by the server (`tests/voice/test_session.py`); it leaves out browser capture, the pipe and playback buffering, and it has not yet been measured against a live model. The Part 1 smoke run gave 1.8 to 2.4 s per warm model call and a tool turn makes two, so a tool turn is expected to be well above 3 s; that expectation is an estimate, not a result.
+
+**Two metrics** (to be reported with measurements at [E]): "first audio", where a holding phrase counts, target 1.5 s; and "first answer audio", measured and reported as it is. The holding phrase, streaming the model's reply and a model comparison are not built yet.
+
+## Limitations of this version
+- One turn at a time. While the agent thinks or speaks, microphone audio is dropped; there is no barge-in and no cancelling of speech.
+- No silence reprompt, no holding phrase, no reply length cap.
+- The reply text is spoken as written; confirmation codes, dates and times are not yet rendered for the ear. Kokoro reads "S, G, P, M, H, B, one, zero" as the agent writes it.
+- A worker crash ends the call with a message; it is not restarted (R-162 is recorded, not built).
+- One call at a time; a second caller is told the line is busy. Transcripts are not saved.
+- The browser page has been checked by a syntax check and string tests of its settings (`tests/voice/test_web.py`), not driven in a real browser by an automated test; the audio path in a browser needs a manual run.
+- Real models are tested by hand (`make voice-models-test`): synthesis to recognition round trip, and a whole call over the WebSocket against the real worker with a stub agent. CI uses the fake worker.
+
+## Commands
+```bash
+make voice-models        # once, about 830 MB
+make voice               # http://localhost:8765
+make voice-bench         # the table above
+make voice-models-test   # real models, manual
+```

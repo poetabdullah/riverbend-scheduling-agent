@@ -9,6 +9,7 @@ import anthropic
 import httpx2
 import pytest
 
+from riverbend.agent.factory import model_name
 from riverbend.agent.model import (
     DEFAULT_MODEL,
     AnthropicModel,
@@ -21,7 +22,6 @@ from riverbend.agent.model import (
     failure_from,
     say,
 )
-from riverbend.cli import model_name
 
 TOOLS = [
     {"name": "a", "input_schema": {"type": "object"}},

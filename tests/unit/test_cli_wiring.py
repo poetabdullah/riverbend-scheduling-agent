@@ -12,6 +12,7 @@ import httpx2 as httpx
 import pytest
 
 from riverbend import cli
+from riverbend.agent import factory
 from riverbend.agent.model import ScriptedModel
 from riverbend.agent.state import DEFAULT_PENDING_TTL_MINUTES
 from riverbend.clock import FixedClock
@@ -54,7 +55,7 @@ def test_the_pending_wait_comes_from_the_environment_or_defaults(
     raw: str | None, minutes: int
 ) -> None:
     environ = {} if raw is None else {"PENDING_TTL_MINUTES": raw}
-    assert cli.pending_ttl_minutes(environ) == minutes
+    assert factory.pending_ttl_minutes(environ) == minutes
 
 
 @pytest.mark.parametrize("raw", ["0", "-3", "abc", "2.5", "1e3"])
@@ -62,7 +63,7 @@ def test_a_bad_pending_wait_is_refused_with_a_clear_message(
     raw: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(ValueError, match="at least 1"):
-        cli.pending_ttl_minutes({"PENDING_TTL_MINUTES": raw})
+        factory.pending_ttl_minutes({"PENDING_TTL_MINUTES": raw})
     monkeypatch.setattr(cli, "load_env", lambda: WITH_KEY)
     monkeypatch.setenv("PENDING_TTL_MINUTES", raw)
     assert cli.main([], model=ScriptedModel([])) == 2
@@ -111,7 +112,7 @@ def test_the_default_wiring_starts_the_real_api_with_the_default_seed_and_a_data
 
 
 def test_the_api_url_option_builds_a_plain_client_for_that_address() -> None:
-    client = cli._http_client("http://scheduling.example.test:8123")
+    client = factory.http_client("http://scheduling.example.test:8123")
     assert isinstance(client, httpx.Client)
     assert str(client.base_url).startswith("http://scheduling.example.test:8123")
     client.close()
@@ -123,7 +124,7 @@ def test_the_client_waits_longer_than_the_longest_delay_the_api_can_impose() -> 
     )
     assert isinstance(default, float)
     longest: float = default
-    client = cli._http_client("http://scheduling.example.test:8123")
+    client = factory.http_client("http://scheduling.example.test:8123")
     assert client.timeout.read is not None
     assert client.timeout.read > longest
     client.close()

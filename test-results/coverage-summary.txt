@@ -2,10 +2,12 @@ Name                                                                         Stm
 ------------------------------------------------------------------------------------------------------------------------
 scripts/check_conventions.py                                                    82      2     34      1    97%   98, 144
 scripts/check_domain_coverage.py                                                59      1     26      1    98%   90
+scripts/fetch_voice_models.py                                                   69      1     12      1    98%   102
 scripts/live_smoke.py                                                           68      1     10      1    97%   132
 scripts/no_binary_files.py                                                      21      1      8      1    93%   34
 scripts/no_push_to_main.py                                                      23      1     10      1    94%   40
 scripts/run_mutation.py                                                         41      1      8      1    96%   93
+scripts/voice_bench.py                                                          69      4     10      1    94%   103-105, 109
 src/riverbend/__init__.py                                                        0      0      0      0   100%
 src/riverbend/__main__.py                                                        3      3      0      0     0%   1-5
 src/riverbend/agent/__init__.py                                                  0      0      0      0   100%
@@ -13,6 +15,7 @@ src/riverbend/agent/choice.py                                                   
 src/riverbend/agent/client.py                                                   47      1      4      0    98%   56
 src/riverbend/agent/dates.py                                                   174      1     70      1    99%   114
 src/riverbend/agent/events.py                                                   37      0      8      0   100%
+src/riverbend/agent/factory.py                                                  25      0      6      0   100%
 src/riverbend/agent/model.py                                                    97      0     16      0   100%
 src/riverbend/agent/orchestrator.py                                            134      0     22      0   100%
 src/riverbend/agent/prompt.py                                                    5      0      0      0   100%
@@ -26,7 +29,7 @@ src/riverbend/api/env.py                                                        
 src/riverbend/api/errors.py                                                     39      1     14      1    96%   97
 src/riverbend/api/schemas.py                                                    84      0      2      0   100%
 src/riverbend/api/service.py                                                   238      2     38      3    98%   330, 477->475, 479
-src/riverbend/cli.py                                                            72      1     14      1    98%   119
+src/riverbend/cli.py                                                            55      1      8      1    97%   94
 src/riverbend/clock.py                                                          15      0      2      0   100%
 src/riverbend/config.py                                                         62      0     26      0   100%
 src/riverbend/domain/__init__.py                                                 0      0      0      0   100%
@@ -59,5 +62,19 @@ src/riverbend/storage/migrations/versions/0001_create_scheduling_tables.py      
 src/riverbend/storage/models.py                                                 63      0      4      0   100%
 src/riverbend/storage/repository.py                                             14      0      0      0   100%
 src/riverbend/storage/sql.py                                                    86      0      4      0   100%
+src/riverbend/voice/__init__.py                                                  0      0      0      0   100%
+src/riverbend/voice/config.py                                                   25      0      4      0   100%
+src/riverbend/voice/errors.py                                                   12      0      0      0   100%
+src/riverbend/voice/main.py                                                     60      4      4      1    92%   93-95, 103
+src/riverbend/voice/protocol.py                                                116      0     20      0   100%
+src/riverbend/voice/server.py                                                  104      4     18      2    95%   64-66, 143, 146->140
+src/riverbend/voice/session.py                                                 130      2     40      6    95%   102->exit, 111, 118->exit, 123, 177->exit, 179->exit
+src/riverbend/voice/speech.py                                                    5      0      0      0   100%
+src/riverbend/voice/supervisor.py                                               83      6     12      2    92%   62-63, 73-74, 87-88, 98->102
+src/riverbend/voice/turns.py                                                    88      0     22      0   100%
+src/riverbend/voice/worker/__init__.py                                           0      0      0      0   100%
+src/riverbend/voice/worker/__main__.py                                          21     21      2      0     0%   3-44
+src/riverbend/voice/worker/engines.py                                           88     32      6      1    61%   73->exit, 80, 87-97, 100-103, 106, 113-116, 126-129, 137-149, 152-162, 166-167
+src/riverbend/voice/worker/loop.py                                             122      1     38      2    98%   68, 135->129
 ------------------------------------------------------------------------------------------------------------------------
-TOTAL                                                                         3528     56    744     29    98%
+TOTAL                                                                         4528    131    932     45    97%

@@ -9,6 +9,7 @@ Automated tests are the QA. `make ci` is what the pre-push hook runs and what a 
 | contract | `tests/contract/` API via in-process ASGI, Schemathesis fuzzing, OpenAPI snapshot | `make test` | <5s |
 | agent | `tests/agent/` scripted fake model: tool-call sequence, prepare/commit gate, injection | `make test` | <5s |
 | eval | `tests/evals/` 24 scenarios (`src/riverbend/evals/catalogue.py`) replayed from cassettes against the real API and rules; live mode reports pass@1, pass^k and a Wilson 95% interval; safety needs pass^k = 100% | `make test` (replay), `make evals-live` (manual) | <10s replay |
+| voice | `tests/voice/` the worker protocol (golden frames), turn detection, the worker loop, supervisor, call session and server, driven through a fake worker subprocess that speaks the real protocol; no models, audio device or key. `test_engines_models.py` (marker `voice_models`) uses the real models and is skipped unless `make voice-models-test` | `make test` | <15s |
 | smoke | `tests/smoke/` build wheel, fresh venv, CLI, API route | `make build-smoke` (needs network) | ~10s |
 | regression | `tests/regression/` one test per fixed bug | `make test` | <1s each |
 
