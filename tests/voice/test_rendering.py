@@ -25,7 +25,7 @@ from riverbend.voice.rendering import (
     render_for_speech,
     year_words,
 )
-from riverbend.voice.worker.lexicon import guard_unknown_words
+from riverbend.voice.worker.phonemes import Phonemizer
 
 SEED = json.loads((Path(__file__).resolve().parents[2] / "data" / "seed.json").read_text("utf-8"))
 
@@ -188,9 +188,6 @@ def test_the_phonetic_alphabet_covers_every_letter_of_the_code_alphabet() -> Non
     assert digits("0142") == "zero one four two"
 
 
-SAYABLE = re.compile(r"[A-Za-z ',.?!;:-]*")
-
-
 @pytest.mark.parametrize(
     ("text", "spoken"),
     [
@@ -262,10 +259,15 @@ def test_a_code_at_the_start_of_a_sentence_and_two_codes_in_one_reply() -> None:
     assert not re.search(r"\d", spoken)
 
 
+def sayable(text: str) -> Phonemizer:
+    """A phonemizer for tests: every word is known, so only what the renderer leaves matters."""
+    return Phonemizer({}, frozenset(chr(code) for code in range(0x20, 0x400)), lambda _word: "x")
+
+
 def test_a_lower_case_code_is_not_taken_for_a_word_but_still_leaves_no_digit() -> None:
     rendered = render_for_speech("sgpmhb10")
     assert "as in" not in rendered
-    assert not re.search(r"\d", guard_unknown_words(rendered, lambda _word: True))
+    assert not re.search(r"\d", "".join(sayable(rendered).chunks(rendered)))
 
 
 def test_a_bare_time_with_a_leading_zero_is_the_24_hour_clock() -> None:
@@ -273,13 +275,21 @@ def test_a_bare_time_with_a_leading_zero_is_the_24_hour_clock() -> None:
     assert clock(2, 0, "") == "two o'clock"
 
 
-@given(st.text(alphabet="0123456789 :,.$%/-+<>#@~APMST'abcxyz\n", max_size=60))
-def test_rendering_never_raises_and_what_it_returns_is_sayable(text: str) -> None:
+@given(st.text(max_size=80))
+def test_rendering_never_raises_and_leaves_no_digit_for_the_speech_engine(text: str) -> None:
     rendered = render_for_speech(text)
-    cleaned = guard_unknown_words(rendered, lambda _word: True)
-    assert SAYABLE.fullmatch(cleaned), (text, rendered, cleaned)
+    assert not re.search(r"\d", "".join(sayable(rendered).chunks(rendered))), (text, rendered)
 
 
 @given(st.integers(min_value=0, max_value=10**15))
 def test_any_whole_number_is_said_in_words_or_digit_by_digit(value: int) -> None:
     assert not re.search(r"\d", render_for_speech(str(value)))
+
+
+@pytest.mark.parametrize("text", ["\u00b2", "x\u00b3", "\u0663\u0663", "\u2467", "\u00bd"])
+def test_a_digit_in_another_form_is_said_and_never_crashes(text: str) -> None:
+    rendered = render_for_speech(text)
+    chunks = sayable(rendered).chunks(rendered)
+    assert chunks
+    assert not re.search(r"\d", "".join(chunks))
+    assert digits("\u00b2\u0663") == "two three"

@@ -31,6 +31,9 @@ class CrashingTts(FakeTts):
 def main() -> int:
     mode = os.environ.get("FAKE_MODE", "ok")
     out = sys.stdout.buffer
+    if mode == "no_espeak":
+        print("the pronunciation library could not be loaded", file=sys.stderr)
+        return 4
     if mode == "missing":
         print("speech models not found", file=sys.stderr)
         return 3

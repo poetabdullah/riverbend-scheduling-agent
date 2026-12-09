@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import calendar
 import re
+import unicodedata
 from typing import Final
 
 from riverbend.domain.verification import CODE_ALPHABET, CODE_LENGTH, HANDOFF_REFERENCE_LENGTH
@@ -97,7 +98,7 @@ def cardinal(number: int) -> str:
 
 def digits(text: str) -> str:
     """Digit by digit ("zero one four")."""
-    return " ".join(_DIGIT_WORDS[int(char)] for char in text if char.isdigit())
+    return " ".join(_DIGIT_WORDS[unicodedata.digit(char)] for char in text if char.isdigit())
 
 
 def say_integer(text: str) -> str:

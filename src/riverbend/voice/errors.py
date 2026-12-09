@@ -4,6 +4,8 @@ from __future__ import annotations
 
 # The worker exits with this code when the speech models are not on disk; the server reads it.
 EXIT_MODELS_MISSING = 3
+# ... and with this one when the pronunciation library (espeak-ng) cannot be loaded.
+EXIT_ESPEAK_UNAVAILABLE = 4
 
 
 class VoiceError(Exception):

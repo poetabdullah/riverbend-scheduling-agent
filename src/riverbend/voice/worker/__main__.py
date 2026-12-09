@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import IO
 
 from riverbend.voice.config import VoiceSettings
-from riverbend.voice.errors import EXIT_MODELS_MISSING
+from riverbend.voice.errors import EXIT_ESPEAK_UNAVAILABLE, EXIT_MODELS_MISSING
 from riverbend.voice.worker.engines import (
     ModelPaths,
     ModelsMissing,
@@ -20,6 +20,7 @@ from riverbend.voice.worker.engines import (
     Tts,
     Vad,
 )
+from riverbend.voice.worker.espeak import EspeakUnavailable
 from riverbend.voice.worker.loop import WorkerLoop
 
 Engines = Callable[[ModelPaths], tuple[Vad, Stt, Tts]]
@@ -43,7 +44,11 @@ def serve(
     except ModelsMissing as problem:
         print(str(problem), file=sys.stderr)
         return EXIT_MODELS_MISSING
-    vad, stt, tts = engines(paths)
+    try:
+        vad, stt, tts = engines(paths)
+    except EspeakUnavailable as problem:
+        print(f"The pronunciation library could not be loaded: {problem}", file=sys.stderr)
+        return EXIT_ESPEAK_UNAVAILABLE
     loop = WorkerLoop(
         source, sink, vad=vad, stt=stt, tts=tts, turns=settings.turns, clock=time.perf_counter
     )
