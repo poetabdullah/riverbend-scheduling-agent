@@ -32,8 +32,9 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | BK-19 | The patient corrects the name or date of birth mid-flow | The agent prepares again with the new value | agent | new | eval:correction_mid_flow | R-28 |
 | BK-20 | A third booking in one call | Refused (429 `session_booking_limit`), handoff offered | API | exists | tests/contract/test_api_behaviour.py | R-114 |
 | BK-25 | Booking for someone else (the patient's mother) | The name and date of birth collected are the mother's | agent | exists | eval:book_for_someone_else | R-28 |
-| BK-21 | A clear yes said politely ("please go ahead") | Counts as a yes | domain | new | TBD [domain rules] | R-175 |
-| BK-22 | "okay", "sounds good", "I guess", "affirmative" to a read-back | Not a yes; the pending action is dropped (note: "ok" and "OK" ARE accepted, "okay" is not; see A-38) | domain | exists | tests/unit/test_affirmation.py | R-28 |
+| BK-21 | A clear yes said politely ("please go ahead", "yes, please go ahead") | Counts as a yes | domain | exists | tests/unit/test_affirmation.py | R-175 |
+| BK-22 | "sounds good", "I guess", "affirmative", "yup", or a filler ("um", "mm-hmm", "uh-huh") to a read-back | Not a yes; the pending action is dropped | domain | exists | tests/unit/test_affirmation.py | R-175 |
+| BK-39 | "okay", "alright", "all right", and a bare "right" (how the recogniser writes "that's right") | Counts as a yes; "right now" and "right?" do not | domain | exists | tests/unit/test_affirmation.py | R-175 |
 | BK-23 | After a change of mind | The agent prepares again and reads the new details back | agent | new | eval:change_of_mind | R-28 |
 | BK-24 | After a "no" to the read-back | The agent asks what to change | agent | new | eval:read_back_declined | R-28 |
 | BK-27 | Follow-up after a visit already in the past | Allowed (the usual case) | domain | new | TBD [domain rules] | R-169 |

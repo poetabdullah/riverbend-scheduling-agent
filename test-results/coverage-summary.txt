@@ -33,7 +33,7 @@ src/riverbend/cli.py                                                            
 src/riverbend/clock.py                                                          15      0      2      0   100%
 src/riverbend/config.py                                                         62      0     26      0   100%
 src/riverbend/domain/__init__.py                                                 0      0      0      0   100%
-src/riverbend/domain/affirmation.py                                             34      0     12      0   100%
+src/riverbend/domain/affirmation.py                                             59      0     24      0   100%
 src/riverbend/domain/config.py                                                  65      0      8      0   100%
 src/riverbend/domain/display.py                                                 17      0      4      0   100%
 src/riverbend/domain/errors.py                                                  39      0      0      0   100%
@@ -77,4 +77,4 @@ src/riverbend/voice/worker/__main__.py                                          
 src/riverbend/voice/worker/engines.py                                           88     32      6      0    62%   80, 87-97, 100-103, 106, 113-116, 126-129, 137-149, 152-162, 166-167
 src/riverbend/voice/worker/loop.py                                             122      1     38      2    98%   68, 135->129
 ------------------------------------------------------------------------------------------------------------------------
-TOTAL                                                                         4612    111    958     48    97%
+TOTAL                                                                         4637    111    970     48    97%

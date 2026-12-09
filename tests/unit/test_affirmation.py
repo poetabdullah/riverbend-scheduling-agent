@@ -8,6 +8,14 @@ ACCEPTED = [
     "yes", "Yes", "YES!", "yes.", "  yes  ", "yeah", "Yep", "correct", "Correct.", "confirm",
     "that's right", "That\u2019s right", "go ahead", "Go ahead!", "sure", "Sure.", "ok", "OK",
     "please do", "yes please do", "yes, go ahead", "ok sure", "yes yes", "yep, that's right",
+    "okay", "Okay.", "OKAY", "alright", "Alright.", "all right", "All right.", "okay sure",
+    "please go ahead", "Please go ahead.", "yes, please go ahead", "yes please go ahead",
+    "right", "Right.", "yes, please.", "Yes go ahead.", "yeah", "Yeah.", "Yep.", "Sure.",
+    # other ways a recogniser may write a yes, and combinations of the above
+    "Okay\u2026", "Okay - go ahead", "Okay \u2014 go ahead", "Yes \u2014 please",
+    "\u201cOkay.\u201d",
+    "O.K.", "okay, thanks", "okay thank you", "yes, right", "okay, right", "Right, yes.",
+    "Right, thanks.", "right right", "Right, go ahead.", "yes, do it", "okay do it",
 ]  # fmt: skip
 REJECTED = [
     "", "   ", "no", "nope", "yes but", "yes, but make it earlier", "yes actually no",
@@ -15,7 +23,14 @@ REJECTED = [
     "different time", "yes, but tuesday instead", "yes at 3pm", "yes 10:30", "yes tomorrow",
     "yes on friday", "ok next week", "yes, january 5", "yes?", "ok?", "sure?", "I guess",
     "yes please cancel", "hello", "sounds good", "that is right", "yes and also", "ye",
-    "okay", "affirmative", "y", "yes no", "no yes", "stop", "yes however", "yes unless it rains",
+    "affirmative", "y", "yes no", "no yes", "stop", "yes however", "yes unless it rains",
+    "um", "Um.", "uh-huh", "mm-hmm", "mmhmm", "uh huh", "hmm", "please", "please cancel it",
+    "right now", "right?", "right then", "that is all right then", "alright then", "okay but",
+    "okay at 3pm", "okay next week", "okay maybe", "please go ahead and change it",
+    # a verb that is also a word of the allow-list, and dangling or cut-off words (review of A-38)
+    "please correct that", "please correct it", "please correct me", "correct it", "correct that",
+    "please confirm", "alright, for", "okay do", "okay, that", "okay you", "ok for now",
+    "yes for now", "yes now", "right then", "right away", "all right then",
 ]  # fmt: skip
 
 
