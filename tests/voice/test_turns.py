@@ -6,6 +6,7 @@ import pytest
 
 from riverbend.voice.turns import (
     FRAME_MS,
+    SpeechConfirmed,
     SpeechStarted,
     TurnConfig,
     TurnDetector,
@@ -135,7 +136,7 @@ def test_the_default_minimum_of_300_ms_needs_ten_voiced_frames() -> None:
 def test_the_maximum_cut_comes_at_exactly_the_configured_length() -> None:
     detector = TurnDetector(CONFIG)  # 3200 ms = 100 frames
     events = run(detector, "s" * 99)
-    assert [type(e) for e in events] == [SpeechStarted]
+    assert [type(e) for e in events] == [SpeechStarted, SpeechConfirmed]
     assert isinstance(run(detector, "s")[-1], TurnEnded)
 
 
@@ -148,3 +149,33 @@ def test_a_held_key_whose_release_never_arrives_is_cut_at_the_maximum() -> None:
     assert isinstance(events[0], TurnEnded)
     assert events[0].audio_ms == 3200
     assert detector.release() == []  # the turn is over; a late key-up does nothing
+
+
+def test_speech_is_confirmed_once_after_300_ms_and_not_before() -> None:
+    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96))
+    assert run(detector, "s" * 9) == [SpeechStarted()]  # 288 ms: a cough, not yet speech
+    assert run(detector, "s") == [SpeechConfirmed(320)]  # the tenth voiced frame
+    assert run(detector, "s" * 5) == []  # said once per utterance
+
+
+def test_a_click_is_never_confirmed_and_the_next_utterance_is_confirmed_again() -> None:
+    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96))
+    events = run(detector, "ss" + "." * 10)
+    assert SpeechConfirmed(64) not in events
+    assert not any(isinstance(event, SpeechConfirmed) for event in events)
+    again = run(detector, "s" * 10 + "." * 10)
+    assert [e for e in again if isinstance(e, SpeechConfirmed)] == [SpeechConfirmed(320)]
+
+
+def test_the_confirmation_length_is_configurable_and_push_to_talk_never_confirms() -> None:
+    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96, barge_in_ms=64))
+    assert run(detector, "ss") == [SpeechStarted(), SpeechConfirmed(64)]
+    held = TurnDetector(TurnConfig(barge_in_ms=64))
+    held.set_mode("ptt")
+    held.press()
+    assert run(held, "ssss") == []
+
+
+def test_a_confirmation_length_below_one_is_refused() -> None:
+    with pytest.raises(ValueError, match="threshold"):
+        TurnConfig(barge_in_ms=0)

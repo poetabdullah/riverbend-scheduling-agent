@@ -44,10 +44,11 @@ def speak(tts: Tts, text: str, clock: Callable[[], float]) -> tuple[float, float
     first: list[float] = []
     pieces: list[bytes] = []
 
-    def piece(pcm: bytes) -> None:
+    def piece(pcm: bytes) -> bool:
         if not first:
             first.append(clock() - started)
         pieces.append(pcm)
+        return True
 
     tts.synthesize(text, piece)
     return (first[0] if first else 0.0, clock() - started, b"".join(pieces))

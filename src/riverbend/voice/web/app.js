@@ -1,3 +1,5 @@
+import { Playback } from "/playback.js";
+
 // The browser side of a call (A-34): microphone out, speech in, a log, and push to talk.
 const $ = (id) => document.getElementById(id);
 const callButton = $("call");
@@ -10,9 +12,8 @@ let socket = null;
 let context = null;
 let stream = null;
 let ttsRate = 24000;
-let playHead = 0;       // when the next piece of speech should start, in audio-context time
-let lastSource = null;  // the most recently scheduled piece
-let replyDone = false;  // the server has sent the whole reply
+let playback = null;    // plays the reply and reports how much of each sentence was heard
+let reporter = null;    // sends playback progress while there is speech to report
 let turnCount = 0;
 let mode = "auto";
 
@@ -59,6 +60,8 @@ async function startCall() {
 }
 
 function endCall() {
+  if (reporter) clearInterval(reporter);
+  reporter = playback = null;
   if (stream) stream.getTracks().forEach((track) => track.stop());
   if (context) context.close();
   socket = context = stream = null;
@@ -69,19 +72,40 @@ function endCall() {
 }
 
 function onServerMessage(event) {
-  if (event.data instanceof ArrayBuffer) return play(event.data);
+  if (event.data instanceof ArrayBuffer) { if (playback) playback.add(event.data); return; }
   const message = JSON.parse(event.data);
   switch (message.type) {
-    case "ready": ttsRate = message.sample_rate; break;
+    case "ready": startPlayback(message.sample_rate); break;
     case "state": showState(message.state); break;
     case "transcript": add("you", message.text); break;
     case "reply": add("agent", message.text); break;
-    case "reply_done": replyDone = true; whenPlaybackEnds(); break;
+    case "segment": if (playback) playback.begin(message.id); break;
+    case "reply_done": if (playback) playback.markDone(); break;
+    case "duck": if (playback) { playback.duck(); reportProgress(); } break;
+    case "unduck": if (playback) playback.unduck(); break;
+    case "stop": stopPlayback(); break;
     case "metrics": showTurn(message); break;
-    case "ignored": say("Listening... (nothing usable heard)"); break;
+    case "ignored": say("Listening..."); break;
     case "mode": mode = message.mode; talkButton.disabled = mode !== "ptt"; break;
     case "error": add("error", message.message); break;
   }
+}
+
+function startPlayback(rate) {
+  ttsRate = rate;
+  playback = new Playback(context, ttsRate, () => send({ type: "playback_done" }));
+  reporter = setInterval(() => playback.playing && reportProgress(), 200);
+}
+
+// Tell the server how much of each sentence has played, so it knows what the patient heard.
+function reportProgress() {
+  if (playback) send({ type: "progress", segments: playback.positions() });
+}
+
+function stopPlayback() {
+  if (!playback) return;
+  send({ type: "progress", segments: playback.stop() });
+  say("Listening...");
 }
 
 function showState(state) {
@@ -89,31 +113,7 @@ function showState(state) {
     say(mode === "ptt" ? "Hold the button to talk." : "Listening...");
     talkButton.disabled = mode !== "ptt";
   } else if (state === "thinking") say("Thinking...");
-  else if (state === "speaking") { say("Speaking..."); replyDone = false; }
-}
-
-function play(buffer) {
-  const samples = new Int16Array(buffer);
-  const audio = context.createBuffer(1, samples.length, ttsRate);
-  const channel = audio.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
-  const piece = context.createBufferSource();
-  piece.buffer = audio;
-  piece.connect(context.destination);
-  playHead = Math.max(playHead, context.currentTime + 0.02);
-  piece.start(playHead);
-  playHead += audio.duration;
-  lastSource = piece;
-  piece.onended = whenPlaybackEnds;
-}
-
-function whenPlaybackEnds() {
-  const finished = !lastSource || context.currentTime >= playHead - 0.01;
-  if (replyDone && finished) {
-    replyDone = false;
-    lastSource = null;
-    send({ type: "playback_done" });
-  }
+  else if (state === "speaking") { say("Speaking..."); if (playback) playback.replyDone = false; }
 }
 
 function showTurn(m) {

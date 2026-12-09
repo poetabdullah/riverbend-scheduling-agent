@@ -37,11 +37,13 @@ def fake_worker(
     *,
     startup_timeout: float = 20.0,
     stop_grace: float = 5.0,
+    word_ms: int = 10,
 ) -> SpyWorker:
     env = {
         "PATH": os.environ.get("PATH", ""),
         "FAKE_MODE": mode,
         "FAKE_STT": json.dumps(stt or []),
+        "FAKE_WORD_MS": str(word_ms),
     }
     return SpyWorker(
         [sys.executable, str(FAKE_WORKER)],
@@ -80,7 +82,13 @@ class FakeBrowser:
                 await self._changed.wait()
             return self.of_type(kind)[count - 1]
 
-        return await asyncio.wait_for(until(), timeout)
+        try:
+            return await asyncio.wait_for(until(), timeout)
+        except TimeoutError:
+            seen = [(m["type"], m.get("reason") or m.get("text")) for m in self.messages]
+            raise AssertionError(
+                f"no {kind} #{count} in {timeout}s; the page was sent {seen}"
+            ) from None
 
 
 def run[T](scenario: Callable[[], Coroutine[Any, Any, T]]) -> T:

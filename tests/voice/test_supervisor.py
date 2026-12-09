@@ -95,7 +95,7 @@ def test_stopping_twice_or_before_starting_is_harmless() -> None:
 @pytest.mark.parametrize(
     ("mode", "message"),
     [
-        ("ready_v2", "incompatible"),
+        ("ready_old", "incompatible"),
         ("big_prefix", "broke the protocol: frame_too_large"),
         ("unknown_type", "broke the protocol: unknown_type"),
     ],

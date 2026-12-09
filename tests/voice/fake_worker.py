@@ -1,8 +1,9 @@
 """A stand-in speech worker that speaks the real protocol with fake engines.
 
 Run as a subprocess by the supervisor, session and server tests. Behaviour by environment:
-FAKE_STT (JSON list of transcripts), FAKE_MODE = ok | silent (never answers hello) | refuse
-(answers with an error) | ready_v2 | big_prefix | unknown_type (each answers hello with a
+FAKE_STT (JSON list of transcripts), FAKE_WORD_MS (how long each spoken word lasts),
+FAKE_MODE = ok | silent (never answers hello) | refuse
+(answers with an error) | ready_old | big_prefix | unknown_type (each answers hello with a
 broken reply) | missing (exits 3 like missing models) | crash_on_synth (exits 7).
 """
 
@@ -40,10 +41,10 @@ def main() -> int:
     if mode == "silent":
         time.sleep(60)
         return 0
-    if mode in ("ready_v2", "big_prefix", "unknown_type"):
+    if mode in ("ready_old", "big_prefix", "unknown_type"):
         p.read_body(sys.stdin.buffer)
-        if mode == "ready_v2":
-            out.write(p.encode(p.Ready(version=2, stt="s", tts="t", tts_sample_rate=24000)))
+        if mode == "ready_old":
+            out.write(p.encode(p.Ready(version=1, stt="s", tts="t", tts_sample_rate=24000)))
         elif mode == "big_prefix":
             out.write(b"\xff\xff\xff\xff")
         else:
@@ -58,14 +59,15 @@ def main() -> int:
         out.write(p.encode(p.WorkerError(code="version_mismatch", message="no")))
         out.flush()
         return 2
-    tts = CrashingTts() if mode == "crash_on_synth" else FakeTts()
+    word_bytes = int(os.environ.get("FAKE_WORD_MS", "10")) * 48  # 24 kHz, 16-bit: 48 bytes per ms
+    tts = CrashingTts(word_bytes) if mode == "crash_on_synth" else FakeTts(word_bytes)
     loop = WorkerLoop(
         sys.stdin.buffer,
         out,
         vad=FakeVad(),
         stt=FakeStt(json.loads(os.environ.get("FAKE_STT", "[]"))),
         tts=tts,
-        turns=TurnConfig(silence_ms=200, min_utterance_ms=64, pre_roll_ms=0),
+        turns=TurnConfig(silence_ms=200, min_utterance_ms=64, pre_roll_ms=0, barge_in_ms=96),
         clock=time.perf_counter,
     )
     return loop.run()

@@ -15,30 +15,23 @@ from riverbend.voice.errors import WorkerUnavailable
 from riverbend.voice.session import CallState, VoiceSession
 from tests.voice.conftest import FakeBrowser, SpyWorker, eventually, fake_worker, run
 from tests.voice.fakes import silence_frame, speech_frame
-
-
-class StubAgent:
-    def __init__(self, reply: str | Callable[[str], str] = "Booked. Anything else?") -> None:
-        self.reply = reply
-        self.heard: list[str] = []
-        self.closed = False
-
-    def handle(self, text: str) -> str:
-        self.heard.append(text)
-        return self.reply(text) if callable(self.reply) else self.reply
-
-    def close(self) -> None:
-        self.closed = True
+from tests.voice.stubs import StubAgent
 
 
 class Call:
     """A started call with a pump running; closes the worker when the scenario ends."""
 
-    def __init__(self, worker: SpyWorker, agent: StubAgent, greeting: str) -> None:
+    def __init__(
+        self,
+        worker: SpyWorker,
+        agent: StubAgent,
+        greeting: str,
+        clock: Callable[[], float] = time.perf_counter,
+    ) -> None:
         self.worker, self.agent = worker, agent
         self.browser = FakeBrowser()
         self.session = VoiceSession(
-            worker, self.browser, agent, greeting, silence_ms=200, clock=time.perf_counter
+            worker, self.browser, agent, greeting, silence_ms=200, clock=clock
         )
         self.pump: asyncio.Task[None] | None = None
 
@@ -52,6 +45,16 @@ class Call:
         await self.session.on_control({"type": "playback_done"})
         await self.browser.wait_for("state", count=2)  # speaking, then listening
         assert self.session.state is CallState.LISTENING
+
+    def segment_ids(self) -> list[int]:
+        """The request ids of the reply segments the page was told about, in order."""
+        return [int(m["id"]) for m in self.browser.of_type("segment")]
+
+    async def played(self, *played_ms: int) -> None:
+        """Report playback progress for the segments in order, as the page does."""
+        ids = self.segment_ids()
+        entries = [{"id": i, "played_ms": ms} for i, ms in zip(ids, played_ms, strict=False)]
+        await self.session.on_control({"type": "progress", "segments": entries})
 
     async def say(self, voiced: int = 6, silent: int = 9) -> None:
         for _ in range(voiced):
@@ -74,9 +77,11 @@ def scenario_call(
     agent: StubAgent | None = None,
     mode: str = "ok",
     greeting: str = "Hello there.",
+    word_ms: int = 10,
+    clock: Callable[[], float] = time.perf_counter,
 ) -> Call:
     async def go() -> Call:
-        call = Call(fake_worker(mode, stt), agent or StubAgent(), greeting)
+        call = Call(fake_worker(mode, stt, word_ms=word_ms), agent or StubAgent(), greeting, clock)
         try:
             await call.open()
             await steps(call)
@@ -130,17 +135,18 @@ def test_a_long_reply_is_spoken_a_sentence_at_a_time_and_ends_once() -> None:
     assert len(call.browser.of_type("reply_done")) == 2  # the greeting and the reply
 
 
-def test_microphone_audio_is_not_sent_to_the_worker_while_the_agent_is_speaking() -> None:
+def test_the_microphone_stays_open_while_the_agent_speaks() -> None:
     async def steps(call: Call) -> None:
         await call.browser.wait_for("reply_done")  # the greeting is still "playing"
         assert call.session.state is CallState.SPEAKING
-        await call.say()
-        assert call.worker.microphone_chunks() == 0
+        before = call.worker.microphone_chunks()
+        await call.session.on_microphone(speech_frame())
+        assert call.worker.microphone_chunks() == before + 1
 
-    scenario_call(steps, stt=["should not be heard"])
+    scenario_call(steps)
 
 
-def test_microphone_audio_is_not_sent_to_the_worker_while_the_agent_is_thinking() -> None:
+def test_the_microphone_stays_open_while_the_agent_is_thinking() -> None:
     release = threading.Event()
 
     def slow(_text: str) -> str:
@@ -153,8 +159,8 @@ def test_microphone_audio_is_not_sent_to_the_worker_while_the_agent_is_thinking(
         await call.browser.wait_for("transcript")
         assert call.session.state is CallState.THINKING
         before = call.worker.microphone_chunks()
-        await call.say(voiced=2, silent=2)
-        assert call.worker.microphone_chunks() == before
+        await call.session.on_microphone(speech_frame())
+        assert call.worker.microphone_chunks() == before + 1
         release.set()
         await call.browser.wait_for("reply")
 

@@ -147,7 +147,7 @@ To start over with an empty database, delete `data/riverbend.db`.
 make voice-models     # once: downloads about 830 MB of speech models, each checked against a pinned hash
 make voice            # then open http://localhost:8765 in Chrome, Edge or Firefox and press Start call
 ```
-The page asks for the microphone, the assistant greets you, and you speak; it answers aloud. Pause for about 0.7 seconds to end your turn, or switch to **Push to talk** (hold the button or Space) if automatic turn detection misbehaves. Speech recognition and synthesis run on your machine; only the text goes to the model. This early version handles one turn at a time: it does not yet stop talking when you interrupt, reprompt after silence, or spell codes out. What exists and what is measured is in [docs/VOICE.md](docs/VOICE.md).
+The page asks for the microphone, the assistant greets you, and you speak; it answers aloud. Pause for about 0.7 seconds to end your turn, or switch to **Push to talk** (hold the button or Space) if automatic turn detection misbehaves. Speech recognition and synthesis run on your machine; only the text goes to the model. You can talk over the assistant: it lowers its volume as soon as you speak for about 0.3 s, carries on if you only say "mm-hmm" or "okay", and stops if you say something real. It does not yet reprompt after silence or end the call on its own. What exists and what is measured is in [docs/VOICE.md](docs/VOICE.md).
 ### 3. Use the scheduling API on its own
 ```bash
 make run-api                              # http://127.0.0.1:8000, docs at /docs
@@ -212,6 +212,7 @@ Copy `.env.example` to `.env`; the file is read only by the command-line entry p
 | `RIVERBEND_VOICE_MODELS` | `~/.cache/riverbend/voice-models` | Where `make voice-models` puts the speech models and the voice worker reads them |
 | `VOICE_SILENCE_MS` | `700` | How long a pause ends your spoken turn (automatic mode) |
 | `VOICE_MIN_UTTERANCE_MS` | `300` | Speech shorter than this is ignored as a cough or click |
+| `VOICE_BARGE_IN_MS` | `300` | How long you must speak over the assistant before it lowers its volume to listen |
 | `VOICE_PORT` | `8765` | Port of the voice page (`--port` overrides it) |
 
 ## How it is checked

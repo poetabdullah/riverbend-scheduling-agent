@@ -131,6 +131,9 @@ class WorkerProcess:
         except TimeoutError:
             process.kill()
             await process.wait()
+        if process.stdout is not None:  # read to the end so the pipe's transport is closed
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.stdout.read(), self._stop_grace)
 
     def _require(self) -> asyncio.subprocess.Process:
         if self._failure is not None:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
+
 import numpy as np
 
 from riverbend.voice.turns import FRAME_SAMPLES
@@ -42,17 +45,27 @@ class FakeStt:
 
 
 class FakeTts:
+    """Says each word as a piece of audio. `hold` lets a test stop it after the first piece
+    (while the worker is "speaking") and release it later; a piece the loop refuses ends it."""
+
     name = "fake-tts"
     sample_rate = 24_000
 
-    def __init__(self, bytes_per_word: int = 480) -> None:
+    def __init__(self, bytes_per_word: int = 480, hold: threading.Event | None = None) -> None:
         self.bytes_per_word = bytes_per_word
+        self.hold = hold
         self.spoken: list[str] = []
+        self.stopped: list[str] = []  # texts whose synthesis was cut off by a cancel
+        self.started = threading.Event()
 
-    def synthesize(self, text: str, on_audio: object) -> None:
-        assert callable(on_audio)
+    def synthesize(self, text: str, on_audio: Callable[[bytes], bool]) -> None:
         if "explode" in text:
             raise RuntimeError("the synthesizer failed")
+        self.started.set()
+        for number, _word in enumerate(text.split()):
+            if not on_audio(b"\x01\x00" * (self.bytes_per_word // 2)):
+                self.stopped.append(text)
+                return
+            if number == 0 and self.hold is not None:
+                self.hold.wait(10)
         self.spoken.append(text)
-        for _ in text.split():
-            on_audio(b"\x01\x00" * (self.bytes_per_word // 2))
