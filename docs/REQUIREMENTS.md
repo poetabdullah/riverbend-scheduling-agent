@@ -157,14 +157,14 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-182 | When recognition looks unreliable the assistant asks once to repeat, then offers to spell it or a staff handoff, and never acts on the doubtful content. | Decision; A-40 | decided | TBD | TBD |
 | R-183 | An emergency or self-harm wording is recognised after fuzzy normalisation (a named variant list, and edit distance one on key words of five letters or more), in text and voice alike, answers 911 or 988 without a model call, and is answered before any closing or abuse handling. | Decision; A-40 | decided | TBD | TBD |
 | R-184 | If synthesis fails the reply is shown on the page as text and the call goes on. | Decision; A-39 | decided | TBD | TBD |
-| R-185 | Before synthesis, times, dates, years, phone numbers and the time-zone abbreviation are rendered as words, and the rendered text contains no digit or symbol the speech engine cannot say. | Decision; A-41 | decided | TBD | TBD |
-| R-186 | Every word the speech engine receives from a seed string or fixed phrase is in the speech lexicon or has been rendered to words that are. | Decision; A-41 | decided | TBD | TBD |
+| R-185 | Before synthesis, times, dates, years, phone numbers, the time-zone abbreviation, numbers and symbols in a reply are written as words, and what reaches the speech engine holds only letters and ordinary punctuation. | Decision; A-41 | decided | voice/rendering.py; voice/worker/lexicon.py; voice/session.py | voice/test_rendering.py; voice/test_corpus_sayable.py; voice/test_lexicon_guard.py; voice/test_session.py |
+| R-186 | A word of a reply that the speech engine's lexicon lacks is rewritten into words it has (a respelling, a contraction in full, a known base, two known words, or letters) and is never left for the engine to skip. | Decision; A-41 | decided | voice/worker/lexicon.py; voice/worker/engines.py | voice/test_lexicon_guard.py; voice/test_engines_models.py (manual, real lexicon) |
 | R-187 | If the agent for a call cannot be built, or fails during a turn, the caller is told and the call ends and closes the agent. | Decision; A-39 | decided | TBD | TBD |
 | R-188 | Cancelling or moving a visit is never refused because a follow-up depends on it. | Decision; A-36 | decided | TBD | TBD |
 | R-189 | A move or reschedule leaves the appointment itself out of the one-upcoming-Annual-Physical and same-day checks. | Decision; A-36 | decided | TBD | TBD |
 | R-190 | The follow-up, one-upcoming-Annual-Physical and same-day rules are checked again when a prepared change is committed. | Decision; A-36 | decided | TBD | TBD |
 | R-191 | A date phrase that cannot be read is an error the agent can act on and never a default window, in text and voice alike. | Decision; A-40 | decided | TBD | TBD |
-| R-192 | Before synthesis, confirmation codes and handoff references are rendered letter by letter with the phonetic alphabet ("four, M as in Mike"). | Decision; A-41 | decided | TBD | TBD |
+| R-192 | Before synthesis, confirmation codes and handoff references are rendered letter by letter with the phonetic alphabet ("four, M as in Mike"). | Decision; A-41 | decided | voice/rendering.py | voice/test_rendering.py |
 
 ## Delivery
 

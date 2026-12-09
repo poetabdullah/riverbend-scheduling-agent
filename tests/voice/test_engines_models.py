@@ -24,6 +24,7 @@ from riverbend.voice.worker.engines import (
     SherpaParakeet,
     SherpaVad,
 )
+from tests.voice import corpus
 from tests.voice.conftest import run
 from tests.voice.fakes import silence_frame
 
@@ -152,3 +153,96 @@ def test_a_whole_call_over_the_websocket_with_the_real_worker_and_a_stub_agent()
     assert agent.heard
     assert spoken > 24_000 * 2  # more than a second of 24 kHz speech came back
     assert int(str(seen["metrics"]["first_answer_audio_ms"])) > 0
+
+
+# --- speech rendering, judged by the engine's own log (A-41, R-186) ------------------------------
+SKIPPED = "OOV word skipped"
+
+
+def speak_all(texts: list[str], *, prepare: bool) -> None:
+    from riverbend.voice.rendering import render_for_speech
+
+    tts = SherpaKokoro(ModelPaths(models_dir()))
+    for text in texts:
+        tts.synthesize(render_for_speech(text) if prepare else text, lambda _pcm: None)
+
+
+def test_the_engine_does_skip_unrendered_words_so_the_check_below_means_something(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    tts = SherpaKokoro(ModelPaths(models_dir()))
+    tts._tts.generate("Your visit is at 12:00 PM MST.", sid=3, speed=1.0)
+    err = capfd.readouterr().err
+    assert f"{SKIPPED}: '12'" in err
+    assert f"{SKIPPED}: 'MST'" in err
+
+
+def test_no_word_of_the_seed_the_recorded_replies_or_made_up_sentences_is_skipped(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    texts = corpus.everything()
+    assert len(texts) > 100
+    speak_all(texts, prepare=True)
+    skipped = sorted({line for line in capfd.readouterr().err.splitlines() if SKIPPED in line})
+    assert skipped == []
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [  # each entry is the ways the recogniser may write one thing it should hear
+        ("Your visit is Monday 14 December at 12:00 PM MST.",
+         (("14", "fourteenth"), ("noon",), ("mountain",), ("december",))),
+        ("I have openings at 8:00 AM and 3:45 PM.",
+         (("morning",), ("afternoon",), ("3", "three"), ("45", "forty"))),
+        ("Call (303) 555-0142 for help.", (("303",), ("555",), ("0142", "014 2"))),
+        ("Your code is SGPMHB10.",
+         (("sierra",), ("golf",), ("papa",), ("mike",), ("hotel",), ("bravo",), ("one", "1"),
+          ("zero", "0"))),
+        ("That's right, I'm Xiomara Nguyen.", (("right",), ("xiomara", "x-i-o"))),
+    ],
+)  # fmt: skip
+def test_what_the_patient_would_hear_is_what_the_reply_says(
+    written: str, expected: tuple[tuple[str, ...], ...]
+) -> None:
+    """Speak the rendered reply, then recognise it: the numbers and codes are really audible."""
+    from riverbend.voice.rendering import render_for_speech
+
+    paths = ModelPaths(models_dir())
+    heard = SherpaParakeet(paths).transcribe(speak(SherpaKokoro(paths), render_for_speech(written)))
+    lowered = heard.lower()
+    missing = [options for options in expected if not any(option in lowered for option in options)]
+    assert missing == [], f"{written!r} was heard as {heard!r}"
+
+
+def test_every_word_the_renderer_can_say_is_in_the_lexicon() -> None:
+    from riverbend.voice import rendering
+    from riverbend.voice.worker.lexicon import load_lexicon
+
+    lexicon = load_lexicon(ModelPaths(models_dir()).kokoro / "lexicon-us-en.txt")
+    said = [rendering.cardinal(n) for n in (*range(1000), 1000, 20_000, 300_000, 999_999)]
+    said += [rendering.ordinal(n) for n in range(1, 32)]
+    said += [rendering.year_words(y) for y in (1900, 1905, 1985, 2000, 2005, 2010, 2026, 2099)]
+    said += list(rendering.NATO.values()) + list(rendering.TIME_ZONES.values())
+    said += [rendering.clock(h, m, part) for h in range(1, 13) for m in (0, 5, 30)
+             for part in ("AM", "PM", "")]  # fmt: skip
+    said += [
+        "point percent dollars cents plus minus less than more number degree about at and",
+        "then as in of the",
+        *rendering._MONTH_NAMES,
+    ]
+    words = {word for phrase in said for word in phrase.lower().replace(",", " ").split()}
+    assert sorted(word for word in words if word not in lexicon) == []
+
+
+def test_every_respelling_is_made_of_words_the_lexicon_has() -> None:
+    from riverbend.voice.worker.lexicon import RESPELLINGS, load_lexicon
+
+    lexicon = load_lexicon(ModelPaths(models_dir()).kokoro / "lexicon-us-en.txt")
+    missing = [
+        word
+        for spelling in RESPELLINGS.values()
+        for word in spelling.split()
+        if word not in lexicon
+    ]
+    assert missing == []
+    assert not [name for name in RESPELLINGS if name in lexicon]  # no needless respelling

@@ -2,7 +2,7 @@
 
 One table per flow: a situation, what must happen, where it is enforced, and the test or recorded conversation that proves it. Built by taking each flow and crossing the state (the appointment's status, the patient's history, the time against now and the office hours, who is speaking, what may have been misheard) with the events that can happen to it.
 
-- **Status:** `exists` (enforced today, the test column names it) or `new` (decided, to be built; the decision is the A-NN and the requirement is the R-NN in the last column). A `new` row becomes `exists` in the change that builds it, and then its test column must name a real test.
+- **Status:** `exists` (enforced today, the test column names it), `manual` (enforced today, but proved only by a test run by hand against the real models, `make voice-models-test`) or `new` (decided, to be built; the decision is the A-NN and the requirement is the R-NN in the last column). A `new` row becomes `exists` in the change that builds it, and then its test column must name a real test.
 - **Enforced where:** `domain` (pure rules), `API`, `agent` (orchestrator, tools, safety, prompt), `voice` (the voice layer, never the agent's text), `page` (the browser).
 - **Test:** a path under `tests/`, `eval:<scenario id>` for a recorded conversation, or `TBD [change]`. `tests/unit/test_edge_cases_doc.py` checks that every `exists` row names a test file or scenario that is really there.
 - The model proposes and code disposes: wherever a row can be enforced in code it is, and the prompt stays frozen (R-150).
@@ -118,13 +118,26 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 ## What is said aloud (voice layer, never the agent's text)
 | ID | Situation | Expected | Where | Status | Test | Req |
 |---|---|---|---|---|---|---|
-| SP-01 | A time such as "12:00 PM", noon, midnight | "twelve p m", "noon", "midnight" | voice | new | TBD [speech output] | R-185 |
-| SP-02 | A date with a weekday | The weekday, month and ordinal as words | voice | new | TBD [speech output] | R-185 |
-| SP-03 | A year | Said in the usual two-part way | voice | new | TBD [speech output] | R-185 |
-| SP-04 | A phone number | By digit groups | voice | new | TBD [speech output] | R-185 |
-| SP-05 | "MST" | "Mountain Time" | voice | new | TBD [speech output] | R-185 |
-| SP-06 | A confirmation code or a handoff reference | Letter by letter with the phonetic alphabet ("four, M as in Mike") | voice | new | TBD [speech output] | R-192 |
-| SP-07 | Every word the speech engine receives from a seed string or fixed phrase | It is in the speech lexicon or has been rendered to words that are | voice | new | TBD [speech output] | R-186 |
+| SP-01 | A time such as "12:00 PM", "8:00 AM", "3:45 PM" | "twelve noon", "eight o'clock in the morning", "three forty five in the afternoon" | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-02 | A date with a weekday | "Monday the fourteenth of December" | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-03 | A year | Said in the usual two-part way ("twenty twenty six") | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-04 | A phone number | By digit groups | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-05 | "MST" | "Mountain Time" | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-06 | A confirmation code or a handoff reference, written compactly or already spelled | Letter by letter with the phonetic alphabet, in groups of four | voice | exists | tests/voice/test_rendering.py | R-192 |
+| SP-07 | Every word of the seed, the recorded replies and fixed sample sentences with names, codes and phone numbers | The speech engine skips no word (its own log is the check) | voice | manual | tests/voice/test_engines_models.py | R-186 |
+| SP-08 | A name the lexicon lacks ("Xiomara", "Nguyen") | Spelled letter by letter, never dropped | voice | exists | tests/voice/test_lexicon_guard.py | R-186 |
+| SP-09 | A contraction the lexicon lacks ("that's", "what's") | Said in full | voice | exists | tests/voice/test_lexicon_guard.py | R-186 |
+| SP-10 | A plural or tense the lexicon lacks ("openings", "verified") | Said as the base word, not spelled out | voice | exists | tests/voice/test_lexicon_guard.py | R-186 |
+| SP-11 | Brackets, slashes, a stray apostrophe, letters and digits run together | Set apart from the words | voice | exists | tests/voice/test_lexicon_guard.py | R-186 |
+| SP-12 | The reply the page shows | The written text; only the audio is rendered | voice | exists | tests/voice/test_session.py | R-185 |
+| SP-13 | A time with a leading zero or an hour past 12 and no AM or PM ("08:00", "17:00", "00:00") | Read as the 24-hour clock | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-14 | A time with no AM or PM and no leading zero ("2:00") | The hour is said and no part of the day is invented | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-15 | An ISO date or date and time, or month/day/year | Read as a date; a time zone offset is not read as a time | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-16 | A quantity with a comma ("1,950 patients"), a postal code, a number too large for words | A quantity in words; digit by digit; digit by digit, never an error | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-17 | A symbol ("<5", "15+", "-5", "#4", "%", "$") | Said as words | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-18 | An accented name ("José") | Keeps its letters | voice | exists | tests/voice/test_lexicon_guard.py | R-186 |
+| SP-19 | Any text at all passed to the renderer | It never raises and what reaches the engine is only letters and ordinary punctuation | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-20 | Every word the renderer itself can say | It is in the speech lexicon | voice | manual | tests/voice/test_engines_models.py | R-186 |
 
 ## What is heard (spoken forms written out)
 | ID | Situation | Expected | Where | Status | Test | Req |

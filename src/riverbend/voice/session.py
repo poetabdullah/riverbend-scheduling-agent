@@ -16,6 +16,7 @@ from collections.abc import Callable, Coroutine
 from typing import Any, Protocol
 
 from riverbend.voice import protocol as p
+from riverbend.voice.rendering import render_for_speech
 from riverbend.voice.speech import sentences
 from riverbend.voice.supervisor import WorkerProcess
 
@@ -155,7 +156,12 @@ class VoiceSession:
         await self._browser.send_json({"type": "state", "state": "speaking"})
         # Register every piece before the first is sent, so the call cannot look finished while
         # later pieces are still to be queued.
-        requests = [(self._worker.next_request_id(), piece) for piece in sentences(text) or [text]]
+        spoken = render_for_speech(
+            text
+        )  # the page keeps the written reply; only the audio is rendered
+        requests = [
+            (self._worker.next_request_id(), piece) for piece in sentences(spoken) or [spoken]
+        ]
         self._pending.update(request for request, _ in requests)
         for request, piece in requests:
             await self._worker.send(p.Synthesize(id=request, text=piece))

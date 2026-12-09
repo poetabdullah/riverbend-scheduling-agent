@@ -351,3 +351,23 @@ def test_a_hang_up_mid_turn_closes_the_agent_only_after_its_turn_finishes() -> N
         await eventually(lambda: call.agent.closed)
 
     scenario_call(steps, stt=["hi"], agent=StubAgent(slow))
+
+
+def test_the_caller_hears_the_reply_rendered_for_the_ear_and_the_page_keeps_the_written_text() -> (
+    None
+):
+    written = "You're booked for Monday 14 December at 12:00 PM MST. Your code is SGPMHB10."
+
+    async def steps(call: Call) -> None:
+        await call.finish_greeting()
+        await call.say()
+        await call.browser.wait_for("reply_done", count=2)
+        spoken = [m.text for m, _ in call.worker.sent if isinstance(m, p.Synthesize)]
+        assert "twelve noon Mountain Time" in spoken[1]
+        assert "S as in Sierra" in spoken[2]
+        assert not any(char.isdigit() for text in spoken for char in text)
+        assert (
+            call.browser.of_type("reply")[0]["text"] == written
+        )  # the page shows what was written
+
+    scenario_call(steps, stt=["hi"], agent=StubAgent(written))
