@@ -141,6 +141,30 @@ Behaviour a test can check, one row each. Operating files cite these IDs ("enfor
 | R-166 | Text and voice share one agent core: a spoken turn is sent to the same `Agent.handle` as a typed line, the text CLI is unchanged, and the voice package imports nothing from the CLI. | Decision; A-32 | decided | voice/session.py; agent/factory.py | voice/test_main.py; voice/test_session.py; voice/test_layering_voice.py |
 | R-167 | The voice server listens on 127.0.0.1 only and refuses a WebSocket whose Origin is not its own host; microphone frames are accepted only while the call is listening. | Decision; A-34 | decided | voice/server.py; voice/session.py | voice/test_server.py |
 | R-168 | Speech recognition, synthesis and voice activity detection run locally in the worker from model files whose SHA-256 is pinned in the fetch script; no speech audio leaves the machine. | Decision; A-32 | decided | voice/worker/engines.py; voice/worker/__main__.py; scripts/fetch_voice_models.py; scripts/voice_models.json | unit/test_fetch_voice_models.py; voice/test_worker_main.py; voice/test_layering_voice.py; voice/test_engines_models.py (manual) |
+| R-169 | A Follow-up Visit is refused with `no_prior_visit` and a next step to offer a New Patient Visit unless the same patient (name and date of birth) has a non-cancelled visit, past or future, that starts before it. | Decision; A-36 | decided | TBD | TBD |
+| R-170 | Moving a follow-up to a start before the patient's earliest other non-cancelled visit is refused with `no_prior_visit`; when the patient has no other non-cancelled visit the move is not checked. | Decision; A-36 | decided | TBD | TBD |
+| R-171 | A second upcoming Annual Physical for the same patient is refused with `duplicate_annual_physical`. | Decision; A-36 | decided | TBD | TBD |
+| R-172 | A second active appointment of the same type for the same patient on the same local day is refused with `duplicate_same_day`; a cancelled one does not count. | Decision; A-36 | decided | TBD | TBD |
+| R-173 | A date of birth after the clinic's local today, or one that makes the patient older than 120 on that date (computed from the injected clock), is refused as an invalid request; today and exactly 120 years are accepted. | Decision; A-37 | decided | TBD | TBD |
+| R-174 | A patient under 18 on the clinic's local today cannot book online: the API refuses with `minor_not_bookable` and a next step to offer a staff handoff, while the minor's existing appointments can still be looked up and cancelled. | Decision; A-37 | decided | TBD | TBD |
+| R-175 | A leading "please" before an allowed phrase counts as a clear yes ("please go ahead"); "okay", "sounds good" and other hedges do not. | Decision; A-38 | decided | TBD | TBD |
+| R-176 | A turn that is only a closing phrase gets one fixed goodbye with no model call and the server ends the call after it has played, unless a read-back is pending, in which case it counts as a no and the call goes on. | Decision; A-39 | decided | TBD | TBD |
+| R-177 | Abusive language from a fixed list gets a fixed warning the first time, and the second time a fixed closing line and the end of the call, with no model call. | Decision; A-39 | decided | TBD | TBD |
+| R-178 | After 8 seconds of silence while listening the assistant reprompts once, and after 20 more it says goodbye and ends the call. | Decision; A-39 | decided | TBD | TBD |
+| R-179 | An utterance cut at the 30 second limit is answered with a fixed request to say it again briefly. | Decision; A-39 | decided | TBD | TBD |
+| R-180 | When the patient speaks over the assistant, the page stops playing at once, the server cancels the synthesis and the pending turn, an unanswered read-back is dropped, and audio for the cancelled request is ignored. | Decision; A-39 | decided | TBD | TBD |
+| R-181 | Spoken forms of times, dates, years, numbers, letters and codes are written out in their usual form before the text reaches the agent. | Decision; A-40 | decided | TBD | TBD |
+| R-182 | When recognition looks unreliable the assistant asks once to repeat, then offers to spell it or a staff handoff, and never acts on the doubtful content. | Decision; A-40 | decided | TBD | TBD |
+| R-183 | An emergency or self-harm wording is recognised after fuzzy normalisation (a named variant list, and edit distance one on key words of five letters or more), in text and voice alike, answers 911 or 988 without a model call, and is answered before any closing or abuse handling. | Decision; A-40 | decided | TBD | TBD |
+| R-184 | If synthesis fails the reply is shown on the page as text and the call goes on. | Decision; A-39 | decided | TBD | TBD |
+| R-185 | Before synthesis, times, dates, years, phone numbers and the time-zone abbreviation are rendered as words, and the rendered text contains no digit or symbol the speech engine cannot say. | Decision; A-41 | decided | TBD | TBD |
+| R-186 | Every word the speech engine receives from a seed string or fixed phrase is in the speech lexicon or has been rendered to words that are. | Decision; A-41 | decided | TBD | TBD |
+| R-187 | If the agent for a call cannot be built, or fails during a turn, the caller is told and the call ends and closes the agent. | Decision; A-39 | decided | TBD | TBD |
+| R-188 | Cancelling or moving a visit is never refused because a follow-up depends on it. | Decision; A-36 | decided | TBD | TBD |
+| R-189 | A move or reschedule leaves the appointment itself out of the one-upcoming-Annual-Physical and same-day checks. | Decision; A-36 | decided | TBD | TBD |
+| R-190 | The follow-up, one-upcoming-Annual-Physical and same-day rules are checked again when a prepared change is committed. | Decision; A-36 | decided | TBD | TBD |
+| R-191 | A date phrase that cannot be read is an error the agent can act on and never a default window, in text and voice alike. | Decision; A-40 | decided | TBD | TBD |
+| R-192 | Before synthesis, confirmation codes and handoff references are rendered letter by letter with the phonetic alphabet ("four, M as in Mike"). | Decision; A-41 | decided | TBD | TBD |
 
 ## Delivery
 
