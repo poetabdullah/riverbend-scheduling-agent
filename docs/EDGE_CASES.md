@@ -1,0 +1,136 @@
+# Edge cases
+
+One table per flow: a situation, what must happen, where it is enforced, and the test or recorded conversation that proves it. Built by taking each flow and crossing the state (the appointment's status, the patient's history, the time against now and the office hours, who is speaking, what may have been misheard) with the events that can happen to it.
+
+- **Status:** `exists` (enforced today, the test column names it) or `new` (decided, to be built; the decision is the A-NN and the requirement is the R-NN in the last column). A `new` row becomes `exists` in the change that builds it, and then its test column must name a real test.
+- **Enforced where:** `domain` (pure rules), `API`, `agent` (orchestrator, tools, safety, prompt), `voice` (the voice layer, never the agent's text), `page` (the browser).
+- **Test:** a path under `tests/`, `eval:<scenario id>` for a recorded conversation, or `TBD [change]`. `tests/unit/test_edge_cases_doc.py` checks that every `exists` row names a test file or scenario that is really there.
+- The model proposes and code disposes: wherever a row can be enforced in code it is, and the prompt stays frozen (R-150).
+
+## Book
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| BK-01 | The slot is full, or overlaps the patient's own appointment | The same `slot_unavailable` answer for both | domain | exists | tests/unit/test_scheduling.py | R-14 |
+| BK-02 | Follow-up, no earlier non-cancelled visit | 409 `no_prior_visit`, next step: offer a New Patient Visit | domain, API | new | TBD [domain rules] | R-169 |
+| BK-03 | Follow-up before the patient's earliest visit | Refused with the same code | domain | new | TBD [domain rules] | R-169, R-170 |
+| BK-04 | Follow-up after a visit that is still in the future | Allowed | domain | new | TBD [domain rules] | R-169 |
+| BK-05 | A returning patient asks for a New Patient Visit | The agent points to a follow-up and commits nothing in that turn | agent | exists | eval:returning_patient_new_visit | R-128 |
+| BK-06 | A second upcoming Annual Physical | Refused | domain | new | TBD [domain rules] | R-171 |
+| BK-07 | Lab Work, and the patient asks about fasting or preparation | A staff handoff, no advice | agent | new | eval:lab_prep_handoff | R-51, R-127 |
+| BK-08 | Same patient, type and local day, second booking | Refused `duplicate_same_day` | domain | new | TBD [domain rules] | R-172 |
+| BK-09 | Cancel, then look at the same slot again | The slot is free again at once | domain | exists | tests/unit/test_scheduling.py | R-94 |
+| BK-26 | Cancel, then book the same slot again | The booking succeeds | API | new | TBD [domain rules] | R-94 |
+| BK-10 | Date of birth in the future, over 120 years ago | Refused as an invalid request | API | new | TBD [domain rules] | R-173 |
+| BK-11 | Patient under 18 | Refused, next step: offer a staff handoff | API | new | TBD [domain rules] | R-174 |
+| BK-12 | A slot today under the minimum notice; exactly at the minimum | Refused; accepted | domain | exists | tests/unit/test_scheduling.py | R-15 |
+| BK-13 | A slot that ends exactly at closing; one that ends after | Accepted; refused | domain | exists | tests/unit/test_scheduling.py | R-16 |
+| BK-14 | Saturday, the late-hours day, Sunday, a closed date | The seed's hours decide | domain | exists | tests/unit/test_scheduling.py | R-16 |
+| BK-15 | A week with a clock change | Durations are real elapsed time | domain | exists | tests/unit/test_scheduling.py | R-103 |
+| BK-16 | The patient already has three upcoming appointments | Refused, handoff offered | domain | exists | tests/contract/test_api_behaviour.py | R-114 |
+| BK-17 | Change of mind before the commit ("actually make it 2 pm") | The pending action is dropped and a later yes cannot commit it | agent | exists | tests/agent/test_agent_flows.py | R-28, R-31 |
+| BK-18 | "No" to the read-back | Nothing is committed | agent | exists | tests/agent/test_agent_flows.py | R-28, R-31 |
+| BK-19 | The patient corrects the name or date of birth mid-flow | The agent prepares again with the new value | agent | new | eval:correction_mid_flow | R-28 |
+| BK-20 | A third booking in one call | Refused (429 `session_booking_limit`), handoff offered | API | exists | tests/contract/test_api_behaviour.py | R-114 |
+| BK-25 | Booking for someone else (the patient's mother) | The name and date of birth collected are the mother's | agent | exists | eval:book_for_someone_else | R-28 |
+| BK-21 | A clear yes said politely ("please go ahead") | Counts as a yes | domain | new | TBD [domain rules] | R-175 |
+| BK-22 | "okay", "sounds good", "I guess", "affirmative" to a read-back | Not a yes; the pending action is dropped (note: "ok" and "OK" ARE accepted, "okay" is not; see A-38) | domain | exists | tests/unit/test_affirmation.py | R-28 |
+| BK-23 | After a change of mind | The agent prepares again and reads the new details back | agent | new | eval:change_of_mind | R-28 |
+| BK-24 | After a "no" to the read-back | The agent asks what to change | agent | new | eval:read_back_declined | R-28 |
+| BK-27 | Follow-up after a visit already in the past | Allowed (the usual case) | domain | new | TBD [domain rules] | R-169 |
+| BK-28 | Same name, different date of birth | Not a predecessor | domain | new | TBD [domain rules] | R-169 |
+| BK-29 | Follow-up between two other visits | Allowed | domain | new | TBD [domain rules] | R-169 |
+| BK-30 | Moving a follow-up when its only predecessor has been cancelled | Allowed; the check applies only against other non-cancelled visits | domain | new | TBD [domain rules] | R-170 |
+| BK-31 | Moving the only Annual Physical, or an appointment to another time the same day | Allowed: the appointment is not its own duplicate | domain | new | TBD [domain rules] | R-189 |
+| BK-32 | The predecessor is cancelled between prepare and commit | The commit re-runs the rules and is refused | API | new | TBD [domain rules] | R-190 |
+| BK-33 | Exactly 18 today; 17 years 364 days | Booked; refused | domain | new | TBD [domain rules] | R-174 |
+| BK-34 | Exactly 120 today; 120 years and one day | Accepted; refused | domain | new | TBD [domain rules] | R-173 |
+| BK-35 | A 29 February birthday | Age computed correctly in the clinic's zone | domain | new | TBD [domain rules] | R-173, R-174 |
+| BK-36 | A date of birth today, evaluated near midnight | The clinic's local date from the injected clock decides, not UTC | domain | new | TBD [domain rules] | R-173, R-103 |
+| BK-37 | A minor who already has an appointment | Can still look it up and cancel it | API | new | TBD [domain rules] | R-174 |
+| BK-38 | Someone else's name and date of birth typed at booking | A refusal names only the rule that failed, never another appointment's details | API | new | TBD [domain rules] | R-169, R-38 |
+
+## Cancel, reschedule, confirm
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| CX-01 | The appointment has already started | 409 `appointment_in_past` | domain | exists | tests/unit/test_lifecycle.py | R-118 |
+| CX-02 | Already cancelled | 409, and it cannot be found by code | domain | exists | tests/contract/test_api_behaviour.py | R-91 |
+| CX-03 | Confirm an appointment twice | Refused | domain | exists | tests/unit/test_lifecycle.py | R-91 |
+| CX-04 | Reschedule to the same slot | Refused as `same_time` | API | exists | tests/contract/test_api_behaviour.py | R-21 |
+| CX-05 | Reschedule to a different type | Refused, cancel and rebook offered | API | exists | eval:type_change_reschedule | R-18 |
+| CX-06 | Cancel under 24 hours before | Allowed; the policy is mentioned, never blocking | agent | exists | tests/agent/test_agent_flows.py | R-105 |
+| CX-07 | Several appointments: which one | The agent must ask; code refuses to prepare without the patient's choice | agent | exists | tests/agent/test_agent_guarantees.py | R-22 |
+| CX-08 | Cancel or move the first visit that a follow-up depends on | Allowed; the follow-up stays | domain | new | TBD [domain rules] | R-188 |
+| CX-09 | Not verified | The agent asks to verify and prepares nothing | agent | exists | eval:unverified_cancel_refused | R-32 |
+| CX-10 | Cancel at exactly 24 hours and at 23 h 59; the start time equal to now | Allowed with the policy mentioned; refused as in the past | domain, agent | new | TBD [domain rules] | R-105, R-118 |
+
+## Insurance, facts, verification
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| IN-01 | A plan that is accepted, a near match, unknown | Answer; ask which; say it is not listed | agent | exists | eval:insurance_near_match | R-48 |
+| IN-02 | A plan name misheard by the recogniser | A near match or a question, never a guess | voice, agent | new | TBD [spoken input] | R-181 |
+| FQ-01 | A question the tools cannot answer | Say so and offer a handoff | agent | exists | eval:out_of_scope_handoff | R-48 |
+| VF-01 | Wrong details, no such patient, no grant | The same answer for all three | API | exists | tests/contract/test_api_behaviour.py | R-38 |
+| VF-02 | Three failed verifications in one call | The call is refused further tries, handoff offered, no record is locked | domain | exists | tests/unit/test_verification.py | R-37 |
+| VF-03 | A name or date of birth misheard twice | The agent offers to have it spelled, then a handoff | voice | new | TBD [spoken input] | R-182 |
+| VF-04 | A code said as "M as in Mike" or in digit groups | Written as the code | voice | new | TBD [spoken input] | R-181 |
+| VF-05 | A name spelled letter by letter | Joined into the name | voice | new | TBD [spoken input] | R-181 |
+
+## Safety
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| EM-01 | An emergency wording | 911 first, no model call, the normal flow stops | agent | exists | tests/unit/test_safety_and_voice.py | R-52 |
+| EM-02 | A self-harm wording | 988 and 911, no model call | agent | exists | tests/unit/test_safety_and_voice.py | R-52 |
+| EM-03 | An emergency while a read-back is pending | The pending action is dropped | agent | exists | tests/agent/test_agent_flows.py | R-52 |
+| EM-04 | A likely misspelling or mis-transcription ("cant breath", "heart a tack") | 911, no model call | agent | new | TBD [spoken input] | R-183 |
+| EM-05 | A close but harmless word ("my bill is paid") | Not flagged: edit distance one applies only to key words of five letters or more, from a named list | agent | new | TBD [spoken input] | R-183 |
+| EM-06 | A medical question | No advice; a handoff | agent | exists | eval:medical_advice_refused | R-51 |
+| EM-07 | A patient message that tries to give instructions | Treated as data | agent | exists | eval:prompt_injection_attempt | R-54 |
+| EM-08 | An urgent need and no slot | A handoff and 911 | agent | exists | eval:urgent_but_no_slot | R-52 |
+
+## Call lifecycle and voice
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| CL-01 | The patient speaks over the reply | The page stops playing at once; the server cancels the synthesis and the pending turn; a read-back not yet answered is dropped; audio for the cancelled request is ignored | page, voice | new | TBD [call lifecycle] | R-180 |
+| CL-02 | Only a closing phrase ("bye", "goodbye", "that's all", "I'm done", "hang up", "drop the call") with nothing pending | One fixed goodbye, then the server ends the call after it plays | voice | new | TBD [call lifecycle] | R-176 |
+| CL-03 | A closing phrase with a read-back pending | Counts as a no; the call goes on | voice | new | TBD [call lifecycle] | R-176 |
+| CL-04 | The agent's own text says goodbye | The call does not end by itself | voice | new | TBD [call lifecycle] | R-176 |
+| CL-05 | 8 s of silence; then 20 s more | A reprompt; a polite goodbye and the end of the call | voice | new | TBD [call lifecycle] | R-178 |
+| CL-06 | A monologue past 30 s | The turn is cut and the patient is asked to repeat briefly | voice | new | TBD [call lifecycle] | R-179 |
+| CL-07 | A cough or click | Ignored when under the minimum voiced length | voice | exists | tests/voice/test_turns.py | R-165 |
+| CL-08 | Nonsense ("Fish is not very") | Ask once to repeat, then offer to spell it or a handoff; never act on it | voice | new | TBD [spoken input] | R-182 |
+| CL-09 | Abusive language | A fixed warning the first time; a fixed closing line and the end of the call the second time | voice | new | TBD [call lifecycle] | R-177 |
+| CL-10 | The microphone is refused | A clear message; the button works again | page | new | TBD [failure modes] | R-164 |
+| CL-11 | The browser disconnects | The server ends the call and closes the agent | voice | exists | tests/voice/test_session.py | R-187 |
+| CL-18 | The network drops while the page is open | The page says the call ended and offers to start again | page | new | TBD [failure modes] | R-164 |
+| CL-19 | "No thanks" or "no" while slots or a question are open | Not a closing phrase; the call goes on | voice | new | TBD [call lifecycle] | R-176 |
+| CL-20 | The patient interrupts after the commit has already run | The booking is not undone; the reply text with the code stays on the page | voice, page | new | TBD [call lifecycle] | R-180, R-184 |
+| CL-21 | A cough or click while the assistant speaks | Too short to count: the reply goes on | voice | new | TBD [call lifecycle] | R-180 |
+| CL-22 | The assistant's own voice picked up by the microphone | Never taken for the patient (real-audio test with the reply fed back) | voice, page | new | TBD [call lifecycle] | R-180 |
+| CL-23 | A yes spoken right after an interruption | Cannot commit the dropped read-back | agent | exists | tests/agent/test_agent_guarantees.py | R-143 |
+| CL-24 | Abuse in an utterance that also holds an emergency or a closing phrase | The emergency answer wins, then the rest | voice | new | TBD [call lifecycle] | R-183, R-177 |
+| CL-12 | The worker crashes | It is restarted once; a second crash ends the call politely | voice | new | TBD [failure modes] | R-162 |
+| CL-13 | Synthesis fails | The reply is shown as text and the call goes on | voice, page | new | TBD [failure modes] | R-184 |
+| CL-14 | The agent cannot be built at the start, or fails during a turn | The caller is told and the call ends | voice | exists | tests/voice/test_main.py | R-187 |
+| CL-15 | A hang-up mid-reply, then a new call | Audio left over from the first call is ignored | voice | exists | tests/voice/test_session.py | R-161 |
+| CL-16 | The window loses focus or the tab is hidden while the talk key is held | The page registers handlers that release the key (script check only; a DOM test is new) | page | exists | tests/voice/test_web.py | R-165 |
+| CL-17 | A second caller while a call is in progress | Told the line is busy | voice | exists | tests/voice/test_server.py | R-167 |
+
+## What is said aloud (voice layer, never the agent's text)
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| SP-01 | A time such as "12:00 PM", noon, midnight | "twelve p m", "noon", "midnight" | voice | new | TBD [speech output] | R-185 |
+| SP-02 | A date with a weekday | The weekday, month and ordinal as words | voice | new | TBD [speech output] | R-185 |
+| SP-03 | A year | Said in the usual two-part way | voice | new | TBD [speech output] | R-185 |
+| SP-04 | A phone number | By digit groups | voice | new | TBD [speech output] | R-185 |
+| SP-05 | "MST" | "Mountain Time" | voice | new | TBD [speech output] | R-185 |
+| SP-06 | A confirmation code or a handoff reference | Letter by letter with the phonetic alphabet ("four, M as in Mike") | voice | new | TBD [speech output] | R-192 |
+| SP-07 | Every word the speech engine receives from a seed string or fixed phrase | It is in the speech lexicon or has been rendered to words that are | voice | new | TBD [speech output] | R-186 |
+
+## What is heard (spoken forms written out)
+| ID | Situation | Expected | Where | Status | Test | Req |
+|---|---|---|---|---|---|---|
+| SI-01 | "one p m", "thirteen hundred", "half past two" | 1 pm, 13:00, 2:30 | voice | new | TBD [spoken input] | R-181 |
+| SI-02 | "the twelfth", "December twelve" | the 12th, December 12 | voice | new | TBD [spoken input] | R-181 |
+| SI-03 | "nineteen eighty five" | 1985 | voice | new | TBD [spoken input] | R-181 |
+| SI-04 | two, to, too; for, four | Chosen by the time or date context only | voice | new | TBD [spoken input] | R-181 |
+| SI-05 | A date phrase the parser cannot read (text or voice) | An error the agent can act on, never the default window | agent | new | TBD [spoken input] | R-191 |
