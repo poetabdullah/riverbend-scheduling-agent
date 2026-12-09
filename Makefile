@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: demo demo-api record-cassettes transcripts recorded-summary live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: voice voice-models voice-models-test voice-bench demo demo-api record-cassettes transcripts recorded-summary live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -34,6 +34,18 @@ smoke-live:  ## one scripted booking against the real model; costs money; manual
 
 chat:  ## talk to the scheduling agent in the terminal (needs ANTHROPIC_API_KEY in .env)
 	uv run riverbend
+
+voice-models:  ## download the speech models once (about 830 MB, each checked against a pinned SHA-256)
+	uv run python scripts/fetch_voice_models.py
+
+voice:  ## talk to the agent by voice in the browser (needs ANTHROPIC_API_KEY and `make voice-models`)
+	uv run riverbend-voice
+
+voice-models-test:  ## manual: the real speech models and the real worker process (needs `make voice-models`)
+	RIVERBEND_VOICE_MODELS_TEST=1 uv run pytest tests/voice/test_engines_models.py -n0 -p no:randomly --timeout 180
+
+voice-bench:  ## time the local speech engines on this machine (no model calls)
+	uv run python scripts/voice_bench.py
 
 run-api:  ## serve the mock API on http://127.0.0.1:8000
 	uv run uvicorn riverbend.api.app:create_app --factory --port 8000

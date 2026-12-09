@@ -18,11 +18,11 @@ import anthropic
 from fastapi.testclient import TestClient
 
 from riverbend.agent.client import ApiClient
+from riverbend.agent.factory import model_name
 from riverbend.agent.model import AnthropicModel, Model
 from riverbend.agent.orchestrator import Agent
 from riverbend.agent.prompt import load_system_prompt
 from riverbend.api.app import create_app
-from riverbend.cli import model_name
 from riverbend.clock import Clock, SystemClock
 from riverbend.config import describe_credentials, load_env
 from riverbend.storage.engine import file_url

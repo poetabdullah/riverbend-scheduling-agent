@@ -39,7 +39,10 @@ repos:
         language: system
         # ai-threads/ holds exported session logs, full of hashes that look like secrets; a test
         # (tests/unit/test_ai_threads.py) checks those files for real ones instead.
-        exclude: ^(uv\.lock|\.secrets\.baseline|ai-threads/.*\.md)$
+        # Two JSON files of hex that are not secrets (JSON has no comments for a pragma):
+        # tests/voice/golden_frames.json (fake protocol frames, rebuilt by test_protocol.py) and
+        # scripts/voice_models.json (published SHA-256 checksums of the speech models).
+        exclude: ^(uv\.lock|\.secrets\.baseline|ai-threads/.*\.md|tests/voice/golden_frames\.json|scripts/voice_models\.json)$
       - id: large-files
         name: no large files
         entry: uv run check-added-large-files --maxkb=500

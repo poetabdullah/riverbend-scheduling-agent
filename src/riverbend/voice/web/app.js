@@ -1,0 +1,151 @@
+// The browser side of a call (A-34): microphone out, speech in, a log, and push to talk.
+const $ = (id) => document.getElementById(id);
+const callButton = $("call");
+const talkButton = $("talk");
+const statusLine = $("status");
+const log = $("log");
+const turns = $("turns").querySelector("tbody");
+
+let socket = null;
+let context = null;
+let stream = null;
+let ttsRate = 24000;
+let playHead = 0;       // when the next piece of speech should start, in audio-context time
+let lastSource = null;  // the most recently scheduled piece
+let replyDone = false;  // the server has sent the whole reply
+let turnCount = 0;
+let mode = "auto";
+
+function say(text) { statusLine.textContent = text; }
+function add(kind, text) {
+  const item = document.createElement("li");
+  item.className = kind;
+  item.textContent = text;
+  log.appendChild(item);
+  item.scrollIntoView({ block: "end" });
+}
+function send(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+async function startCall() {
+  callButton.disabled = true;
+  say("Opening the microphone...");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+               channelCount: 1 },
+    });
+  } catch (error) {
+    say("The microphone could not be opened: " + error.name);
+    callButton.disabled = false;
+    return;
+  }
+  context = new AudioContext();
+  await context.audioWorklet.addModule("/capture-worklet.js");
+  const source = context.createMediaStreamSource(stream);
+  const capture = new AudioWorkletNode(context, "capture");
+  source.connect(capture);
+  socket = new WebSocket(`ws://${location.host}/ws`);
+  socket.binaryType = "arraybuffer";
+  capture.port.onmessage = (event) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
+  };
+  socket.onmessage = onServerMessage;
+  socket.onclose = endCall;
+  callButton.textContent = "Hang up";
+  callButton.disabled = false;
+  say("Connecting...");
+}
+
+function endCall() {
+  if (stream) stream.getTracks().forEach((track) => track.stop());
+  if (context) context.close();
+  socket = context = stream = null;
+  callButton.textContent = "Start call";
+  callButton.disabled = false;
+  talkButton.disabled = true;
+  say("Call ended.");
+}
+
+function onServerMessage(event) {
+  if (event.data instanceof ArrayBuffer) return play(event.data);
+  const message = JSON.parse(event.data);
+  switch (message.type) {
+    case "ready": ttsRate = message.sample_rate; break;
+    case "state": showState(message.state); break;
+    case "transcript": add("you", message.text); break;
+    case "reply": add("agent", message.text); break;
+    case "reply_done": replyDone = true; whenPlaybackEnds(); break;
+    case "metrics": showTurn(message); break;
+    case "ignored": say("Listening... (nothing usable heard)"); break;
+    case "mode": mode = message.mode; talkButton.disabled = mode !== "ptt"; break;
+    case "error": add("error", message.message); break;
+  }
+}
+
+function showState(state) {
+  if (state === "listening") {
+    say(mode === "ptt" ? "Hold the button to talk." : "Listening...");
+    talkButton.disabled = mode !== "ptt";
+  } else if (state === "thinking") say("Thinking...");
+  else if (state === "speaking") { say("Speaking..."); replyDone = false; }
+}
+
+function play(buffer) {
+  const samples = new Int16Array(buffer);
+  const audio = context.createBuffer(1, samples.length, ttsRate);
+  const channel = audio.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  const piece = context.createBufferSource();
+  piece.buffer = audio;
+  piece.connect(context.destination);
+  playHead = Math.max(playHead, context.currentTime + 0.02);
+  piece.start(playHead);
+  playHead += audio.duration;
+  lastSource = piece;
+  piece.onended = whenPlaybackEnds;
+}
+
+function whenPlaybackEnds() {
+  const finished = !lastSource || context.currentTime >= playHead - 0.01;
+  if (replyDone && finished) {
+    replyDone = false;
+    lastSource = null;
+    send({ type: "playback_done" });
+  }
+}
+
+function showTurn(m) {
+  turnCount += 1;
+  const row = turns.insertRow();
+  row.insertCell().textContent = turnCount;
+  for (const value of [m.endpoint_ms, m.stt_ms, m.agent_ms, m.tts_first_ms, m.first_answer_audio_ms]) {
+    row.insertCell().textContent = `${value} ms`;
+  }
+}
+
+callButton.addEventListener("click", () => {
+  if (socket) { send({ type: "hangup" }); socket.close(); } else startCall();
+});
+document.querySelectorAll('input[name="mode"]').forEach((input) =>
+  input.addEventListener("change", () => send({ type: "mode", mode: input.value })));
+
+function key(state) { if (mode === "ptt") { send({ type: "ptt", state }); talkButton.classList.toggle("active", state === "down"); } }
+talkButton.addEventListener("pointerdown", () => key("down"));
+talkButton.addEventListener("pointerup", () => key("up"));
+talkButton.addEventListener("pointerleave", () => talkButton.classList.contains("active") && key("up"));
+let spaceHeld = false;
+document.addEventListener("keydown", (event) => {
+  if (event.code === "Space" && !spaceHeld && mode === "ptt" && socket) { spaceHeld = true; event.preventDefault(); key("down"); }
+});
+document.addEventListener("keyup", (event) => {
+  if (event.code === "Space" && spaceHeld) { spaceHeld = false; event.preventDefault(); key("up"); }
+});
+// A key-up that never arrives (the window lost focus) must not leave the microphone open.
+function releaseAll() {
+  if (spaceHeld) spaceHeld = false;
+  if (talkButton.classList.contains("active")) key("up");
+}
+window.addEventListener("blur", releaseAll);
+document.addEventListener("visibilitychange", () => document.hidden && releaseAll());

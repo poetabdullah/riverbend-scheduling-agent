@@ -23,6 +23,7 @@ LAYERS = {
     "evals": "eval",
     "smoke": "smoke",
     "regression": "regression",
+    "voice": "voice",
 }
 SOCKET_LAYERS = {"smoke"}  # everything else is offline; `live` tests enable sockets too
 
@@ -35,6 +36,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     an error, so no test can silently skip every `-m` selection.
     """
     live_enabled = os.environ.get("RIVERBEND_LIVE") == "1"
+    models_enabled = os.environ.get("RIVERBEND_VOICE_MODELS_TEST") == "1"
     for item in items:
         relative = Path(str(item.fspath)).relative_to(TESTS_DIR)
         layer = LAYERS.get(relative.parts[0]) if len(relative.parts) > 1 else None
@@ -46,6 +48,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         is_live = item.get_closest_marker("live") is not None
         if layer in SOCKET_LAYERS or is_live:
             item.add_marker(pytest.mark.enable_socket)
+        if item.get_closest_marker("voice_models") is not None and not models_enabled:
+            item.add_marker(
+                pytest.mark.skip(reason="needs the speech models: make voice-models-test")
+            )
         if is_live and not live_enabled:
             item.add_marker(
                 pytest.mark.skip(reason="live tests need RIVERBEND_LIVE=1 (make evals-live)")
