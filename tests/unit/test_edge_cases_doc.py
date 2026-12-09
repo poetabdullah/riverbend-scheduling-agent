@@ -65,6 +65,11 @@ def test_a_new_row_is_tied_to_a_decided_requirement_and_says_when_it_will_be_tes
 
 
 def test_every_hardening_requirement_is_covered_by_at_least_one_row() -> None:
+    """R-169 onward are the hardening rules; each must appear in a catalogue row."""
     covered = {r for _, cells in rows() for r in re.findall(r"R-\d+", cells[5])}
-    missing = [f"R-{n}" for n in range(169, 193) if f"R-{n}" not in covered]
-    assert missing == []
+    hardening = {
+        f"R-{n}"
+        for n in map(int, re.findall(r"^\| R-(\d+) \|", REQUIREMENTS, re.MULTILINE))
+        if n >= 169
+    }
+    assert sorted(hardening - covered) == []

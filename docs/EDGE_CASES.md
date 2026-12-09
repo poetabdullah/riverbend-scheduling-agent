@@ -91,7 +91,7 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 ## Call lifecycle and voice
 | ID | Situation | Expected | Where | Status | Test | Req |
 |---|---|---|---|---|---|---|
-| CL-01 | The patient speaks over the reply | The page stops playing at once; the server cancels the synthesis and the pending turn; a read-back not yet answered is dropped; audio for the cancelled request is ignored | page, voice | new | TBD [call lifecycle] | R-180 |
+| CL-01 | The patient speaks over a reply for at least 300 ms and what they say is a real interruption | The page lowers the volume at once, then stops; the worker cancels the synthesis; audio for the cancelled requests is ignored; the agent's history keeps only the sentences the patient heard | page, voice | new | TBD [interruptions] | R-180 |
 | CL-02 | Only a closing phrase ("bye", "goodbye", "that's all", "I'm done", "hang up", "drop the call") with nothing pending | One fixed goodbye, then the server ends the call after it plays | voice | new | TBD [call lifecycle] | R-176 |
 | CL-03 | A closing phrase with a read-back pending | Counts as a no; the call goes on | voice | new | TBD [call lifecycle] | R-176 |
 | CL-04 | The agent's own text says goodbye | The call does not end by itself | voice | new | TBD [call lifecycle] | R-176 |
@@ -104,11 +104,26 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | CL-11 | The browser disconnects | The server ends the call and closes the agent | voice | exists | tests/voice/test_session.py | R-187 |
 | CL-18 | The network drops while the page is open | The page says the call ended and offers to start again | page | new | TBD [failure modes] | R-164 |
 | CL-19 | "No thanks" or "no" while slots or a question are open | Not a closing phrase; the call goes on | voice | new | TBD [call lifecycle] | R-176 |
-| CL-20 | The patient interrupts after the commit has already run | The booking is not undone; the reply text with the code stays on the page | voice, page | new | TBD [call lifecycle] | R-180, R-184 |
-| CL-21 | A cough or click while the assistant speaks | Too short to count: the reply goes on | voice | new | TBD [call lifecycle] | R-180 |
-| CL-22 | The assistant's own voice picked up by the microphone | Never taken for the patient (real-audio test with the reply fed back) | voice, page | new | TBD [call lifecycle] | R-180 |
+| CL-20 | The patient interrupts after the commit has already run | The booking stands; the result is told and the patient is offered a change (see CL-31) | voice | new | TBD [interruptions] | R-197 |
+| CL-21 | A cough or click, under 300 ms of speech, while the assistant speaks | Never lowers the volume; the reply goes on | voice | new | TBD [interruptions] | R-194 |
+| CL-22 | The assistant's own voice picked up by the microphone | The transcript matches the assistant's own words, so it counts as a false interruption and the reply resumes (the browser's echo cancellation is the first defence) | voice | new | TBD [interruptions] | R-194 |
 | CL-23 | A yes spoken right after an interruption | Cannot commit the dropped read-back | agent | exists | tests/agent/test_agent_guarantees.py | R-143 |
 | CL-24 | Abuse in an utterance that also holds an emergency or a closing phrase | The emergency answer wins, then the rest | voice | new | TBD [call lifecycle] | R-183, R-177 |
+| CL-25 | A backchannel ("mm-hmm", "okay", "yeah", "right") while the assistant speaks | The volume dips, then returns to full; the words are not sent to the agent; the reply goes on | voice, page | new | TBD [interruptions] | R-194 |
+| CL-26 | Noise the voice detector took for speech (an empty or garbled transcript) | The volume returns to full; nothing is sent to the agent | voice | new | TBD [interruptions] | R-194 |
+| CL-27 | A read-back interrupted before its details were all spoken | The pending action is dropped, a later yes does not commit it, the assistant repeats the read-back and needs a fresh yes | voice, agent | new | TBD [interruptions] | R-195 |
+| CL-28 | A read-back whose details were all heard, interrupted during its closing question | A yes counts | voice, agent | new | TBD [interruptions] | R-195 |
+| CL-29 | A confirmation code interrupted before it was fully spoken | Never counted as delivered: the assistant offers to repeat it, repeats it on a yes, and records an event if it is never delivered | voice | new | TBD [interruptions] | R-196 |
+| CL-30 | The patient speaks while the agent is still thinking (no commit running) | The turn is cancelled and both utterances become one turn; one reply is spoken | voice, agent | new | TBD [interruptions] | R-197 |
+| CL-31 | The patient speaks while a commit is executing | The commit completes whole; the assistant tells the result and offers to change it; the new words are handled next | voice, agent | new | TBD [interruptions] | R-197 |
+| CL-32 | An emergency or crisis message while the patient talks over it | The message is not cut off, and it is repeated once after it ends | voice | new | TBD [interruptions] | R-198 |
+| CL-33 | A goodbye interrupted before the call ended | The hang-up is cancelled and the call goes on | voice | new | TBD [interruptions] | R-199 |
+| CL-34 | Several interruptions in a row | No stale audio, no two replies for one turn (request ids) | voice | new | TBD [interruptions] | R-180 |
+| CL-35 | A reply the patient only partly heard | The agent's history holds the heard sentences, not the whole reply | agent, voice | new | TBD [interruptions] | R-200 |
+| CL-36 | The patient starts speaking while the worker is synthesizing | The worker hears them and cancels the synthesis at once (protocol version 2) | voice | new | TBD [interruptions] | R-201 |
+| CL-37 | The browser plays a reply | It reports how much of each segment actually played, and obeys duck, resume and stop | page | new | TBD [interruptions] | R-200 |
+| CL-38 | A worker that speaks protocol version 1 | Refused at start with a clear message | voice | new | TBD [interruptions] | R-201 |
+| CL-39 | A call to end after the last reply has played (used by closing phrases and silence) | The hang-up waits for the playback to finish | voice | new | TBD [interruptions] | R-199 |
 | CL-12 | The worker crashes | It is restarted once; a second crash ends the call politely | voice | new | TBD [failure modes] | R-162 |
 | CL-13 | Synthesis fails | The reply is shown as text and the call goes on | voice, page | new | TBD [failure modes] | R-184 |
 | CL-14 | The agent cannot be built at the start, or fails during a turn | The caller is told and the call ends | voice | exists | tests/voice/test_main.py | R-187 |
