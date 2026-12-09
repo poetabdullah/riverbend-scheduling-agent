@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,6 +16,8 @@ from riverbend.domain.config import Settings
 from riverbend.storage.engine import MEMORY_URL
 from riverbend.voice import main as voice_main
 from riverbend.voice.config import DEFAULT_PORT, VoiceSettings, default_models_dir
+from riverbend.voice.errors import CallSetupFailed
+from riverbend.voice.server import MAX_WEBSOCKET_BYTES
 from tests.agent.conftest import MONDAY_7AM, SEED, MutableClock, no_sleep
 
 
@@ -86,6 +89,7 @@ def test_with_credentials_it_serves_on_loopback_only(monkeypatch: pytest.MonkeyP
 
     assert voice_main.main(["--port", "9123"], serve=serve) == 0
     assert (seen["host"], seen["port"]) == ("127.0.0.1", 9123)
+    assert seen["ws_max_size"] == MAX_WEBSOCKET_BYTES
 
 
 def test_a_bad_setting_stops_the_start_with_a_message(
@@ -113,3 +117,16 @@ def test_a_call_gets_the_same_agent_core_as_the_text_cli(monkeypatch: pytest.Mon
     assert agent.handle("I want to book a visit") == "Happy to help. What kind of visit?"
     agent.close()
     app.state.engine.dispose()
+
+
+def test_an_unreachable_api_fails_the_call_setup_with_a_message_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    down = httpx.Client(base_url="http://api.invalid", transport=httpx.MockTransport(refuse))
+    monkeypatch.setattr(voice_main, "http_client", lambda url: down)
+    monkeypatch.setattr(voice_main, "anthropic_model", lambda name, environ: ScriptedModel([]))
+    with pytest.raises(CallSetupFailed, match="scheduling system is not available"):
+        voice_main.agent_factory("http://api.invalid", None, 10)()

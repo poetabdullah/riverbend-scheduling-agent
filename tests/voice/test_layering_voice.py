@@ -58,3 +58,11 @@ def test_the_server_side_never_imports_the_worker_or_the_speech_library() -> Non
     ]
     names = {name for path in server_side for name in imports(path)}
     assert not {n for n in names if n.startswith(("sherpa_onnx", "riverbend.voice.worker"))}
+
+
+def test_the_worker_imports_no_network_library_so_no_audio_can_leave_the_machine() -> None:
+    network = (
+        "socket", "ssl", "http", "urllib", "httpx", "httpx2", "requests", "aiohttp",
+        "websockets", "anthropic", "ftplib", "smtplib",
+    )  # fmt: skip
+    assert offenders(SRC / "voice" / "worker", network) == []

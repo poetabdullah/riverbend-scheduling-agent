@@ -10,9 +10,25 @@ from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
+from riverbend.voice import protocol as p
 from riverbend.voice.supervisor import WorkerProcess
 
 FAKE_WORKER = Path(__file__).parent / "fake_worker.py"
+
+
+class SpyWorker(WorkerProcess):
+    """A worker that remembers what was sent to it, so a test can see what was not."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.sent: list[tuple[p.Message, bytes]] = []
+
+    async def send(self, message: p.Message, payload: bytes = b"") -> None:
+        self.sent.append((message, payload))
+        await super().send(message, payload)
+
+    def microphone_chunks(self) -> int:
+        return sum(isinstance(message, p.Audio) for message, _ in self.sent)
 
 
 def fake_worker(
@@ -21,13 +37,13 @@ def fake_worker(
     *,
     startup_timeout: float = 20.0,
     stop_grace: float = 5.0,
-) -> WorkerProcess:
+) -> SpyWorker:
     env = {
         "PATH": os.environ.get("PATH", ""),
         "FAKE_MODE": mode,
         "FAKE_STT": json.dumps(stt or []),
     }
-    return WorkerProcess(
+    return SpyWorker(
         [sys.executable, str(FAKE_WORKER)],
         env,
         startup_timeout=startup_timeout,
@@ -70,3 +86,13 @@ class FakeBrowser:
 def run[T](scenario: Callable[[], Coroutine[Any, Any, T]]) -> T:
     """Run one async scenario to completion on a fresh event loop."""
     return asyncio.run(scenario())
+
+
+async def eventually(condition: Callable[[], bool], timeout: float = 10.0) -> None:
+    """Wait until `condition()` holds; a failure names the timeout, not a vague assertion."""
+
+    async def poll() -> None:
+        while not condition():
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(poll(), timeout)

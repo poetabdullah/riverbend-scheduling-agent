@@ -22,7 +22,8 @@ from riverbend.agent.prompt import load_system_prompt
 from riverbend.clock import SystemClock
 from riverbend.config import load_env
 from riverbend.voice.config import VoiceSettings
-from riverbend.voice.server import AgentFactory, create_voice_app
+from riverbend.voice.errors import CallSetupFailed
+from riverbend.voice.server import MAX_WEBSOCKET_BYTES, AgentFactory, create_voice_app
 from riverbend.voice.session import CallAgent
 from riverbend.voice.supervisor import WorkerProcess
 
@@ -55,14 +56,19 @@ def agent_factory(api_url: str | None, model: str | None, ttl: int) -> AgentFact
 
     def build() -> tuple[CallAgent, str]:
         client = ApiClient(http, f"voice-{secrets.token_urlsafe(16)}")
-        agent = Agent(
-            anthropic_model(model_name(model, os.environ), os.environ),
-            client,
-            SystemClock(),
-            load_system_prompt(),
-            pending_ttl_minutes=ttl,
-        )
-        name = client.clinic_info()["name"]
+        try:
+            agent = Agent(
+                anthropic_model(model_name(model, os.environ), os.environ),
+                client,
+                SystemClock(),
+                load_system_prompt(),
+                pending_ttl_minutes=ttl,
+            )
+            name = client.clinic_info()["name"]
+        except ApiProblem as problem:
+            raise CallSetupFailed(
+                f"The scheduling system is not available: {problem.message}"
+            ) from problem
         return agent, f"Hello, this is the {name} scheduling assistant. How can I help?"
 
     return build
@@ -88,14 +94,10 @@ def main(
     worker = WorkerProcess(
         [sys.executable, "-m", "riverbend.voice.worker"], worker_environment(os.environ)
     )
-    try:
-        factory = agent_factory(args.api_url, args.model, ttl)
-    except ApiProblem as problem:
-        print(f"The scheduling system is not available: {problem.message}")
-        return 1
+    factory = agent_factory(args.api_url, args.model, ttl)
     app = create_voice_app(worker, factory, silence_ms=settings.turns.silence_ms)
     print(f"Voice assistant: open http://localhost:{port} in Chrome, Edge or Firefox.")
-    serve(app, host=HOST, port=port, log_level="warning")
+    serve(app, host=HOST, port=port, log_level="warning", ws_max_size=MAX_WEBSOCKET_BYTES)
     return 0
 
 

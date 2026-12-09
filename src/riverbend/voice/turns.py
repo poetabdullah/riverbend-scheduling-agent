@@ -78,8 +78,12 @@ class TurnDetector:
     def feed(self, frame: bytes, speech: bool) -> list[TurnEvent]:
         """One 32 ms frame and the voice-activity flag for it."""
         if self.mode == "ptt":
-            if self._active:
-                self._frames.append(frame)
+            if not self._active:
+                return []
+            self._frames.append(frame)
+            if len(self._frames) * FRAME_MS >= self.config.max_utterance_ms:
+                self._voiced = len(self._frames)  # a lost key-up must not buffer without end
+                return [self._finish()]
             return []
         if not self._active:
             self._pre_roll.append(frame)

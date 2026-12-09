@@ -19,12 +19,15 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
+from starlette.websockets import WebSocketState
 
-from riverbend.voice.errors import WorkerUnavailable
+from riverbend.voice.errors import VoiceError, WorkerUnavailable
 from riverbend.voice.session import CallAgent, VoiceSession
 from riverbend.voice.supervisor import WorkerProcess
 
 WEB = Path(__file__).parent / "web"
+MAX_CONTROL_CHARS = 4096
+MAX_WEBSOCKET_BYTES = 256 * 1024  # uvicorn drops a connection that sends a bigger message
 LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1"}
 logger = logging.getLogger(__name__)
 # Everything the page loads comes from this server; the socket is to this server too.
@@ -36,14 +39,22 @@ AgentFactory = Callable[[], tuple[CallAgent, str]]  # the agent and its greeting
 
 
 class _SocketBrowser:
+    """The browser end of a call. Messages for a client that has gone are dropped."""
+
     def __init__(self, socket: WebSocket) -> None:
         self._socket = socket
 
     async def send_json(self, payload: dict[str, Any]) -> None:
-        await self._socket.send_text(json.dumps(payload))
+        if self._socket.client_state is WebSocketState.CONNECTED:
+            await self._socket.send_text(json.dumps(payload))
 
     async def send_audio(self, pcm: bytes) -> None:
-        await self._socket.send_bytes(pcm)
+        if self._socket.client_state is WebSocketState.CONNECTED:
+            await self._socket.send_bytes(pcm)
+
+
+class CallEnded(Exception):
+    """The session ended itself (a failure it reported to the caller); close the socket."""
 
 
 def origin_allowed(origin: str | None, host: str | None) -> bool:
@@ -118,7 +129,12 @@ async def _run_call(
     socket: WebSocket, worker: WorkerProcess, agent_factory: AgentFactory, silence_ms: int
 ) -> None:
     browser = _SocketBrowser(socket)
-    agent, greeting = await asyncio.to_thread(agent_factory)
+    try:
+        agent, greeting = await asyncio.to_thread(agent_factory)
+    except VoiceError as problem:
+        await browser.send_json({"type": "error", "code": problem.code, "message": problem.message})
+        await _close(socket)
+        return
     session = VoiceSession(
         worker, browser, agent, greeting, silence_ms=silence_ms, clock=time.perf_counter
     )
@@ -127,13 +143,19 @@ async def _run_call(
         async with asyncio.TaskGroup() as group:
             group.create_task(session.pump())
             group.create_task(_receive(socket, session))
+            group.create_task(_until_ended(session))
     except* WorkerUnavailable as problem:
-        await session.end(str(problem.exceptions[0]))
-    except* WebSocketDisconnect:
+        await session.end(problem.exceptions[0].args[0])
+    except* WebSocketDisconnect, CallEnded:
         pass
     finally:
         await session.end()
         await _close(socket)
+
+
+async def _until_ended(session: VoiceSession) -> None:
+    await session.ended.wait()
+    raise CallEnded
 
 
 async def _receive(socket: WebSocket, session: VoiceSession) -> None:
@@ -144,14 +166,23 @@ async def _receive(socket: WebSocket, session: VoiceSession) -> None:
         if message.get("bytes") is not None:
             await session.on_microphone(message["bytes"])
         elif message.get("text") is not None:
-            try:
-                control = json.loads(message["text"])
-            except ValueError:
+            control = _parse_control(message["text"])
+            if control is None:
                 continue
-            if isinstance(control, dict):
-                if control.get("type") == "hangup":
-                    raise WebSocketDisconnect(1000)
-                await session.on_control(control)
+            if control.get("type") == "hangup":
+                raise WebSocketDisconnect(1000)
+            await session.on_control(control)
+
+
+def _parse_control(text: str) -> dict[str, Any] | None:
+    """A control message from the page, or None for anything that is not a small JSON object."""
+    if len(text) > MAX_CONTROL_CHARS:
+        return None
+    try:
+        control = json.loads(text)
+    except ValueError, RecursionError:
+        return None
+    return control if isinstance(control, dict) else None
 
 
 async def _close(socket: WebSocket) -> None:

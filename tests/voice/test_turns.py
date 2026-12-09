@@ -117,3 +117,34 @@ def test_switching_mode_discards_half_heard_speech() -> None:
 def test_nonsense_thresholds_are_refused(bad: dict[str, int]) -> None:
     with pytest.raises(ValueError, match=r"threshold|pre-roll"):
         TurnConfig(**bad)
+
+
+def test_the_minimum_utterance_boundary_is_exact() -> None:
+    """96 ms is three frames: two voiced frames are dropped, three are kept."""
+    assert run(TurnDetector(CONFIG), "ss" + "." * 10)[-1] == TurnDropped("too_short")
+    assert isinstance(run(TurnDetector(CONFIG), "sss" + "." * 10)[-1], TurnEnded)
+
+
+def test_the_default_minimum_of_300_ms_needs_ten_voiced_frames() -> None:
+    nine = run(TurnDetector(), "s" * 9 + "." * 22)
+    ten = run(TurnDetector(), "s" * 10 + "." * 22)
+    assert nine[-1] == TurnDropped("too_short")
+    assert isinstance(ten[-1], TurnEnded)
+
+
+def test_the_maximum_cut_comes_at_exactly_the_configured_length() -> None:
+    detector = TurnDetector(CONFIG)  # 3200 ms = 100 frames
+    events = run(detector, "s" * 99)
+    assert [type(e) for e in events] == [SpeechStarted]
+    assert isinstance(run(detector, "s")[-1], TurnEnded)
+
+
+def test_a_held_key_whose_release_never_arrives_is_cut_at_the_maximum() -> None:
+    detector = TurnDetector(CONFIG)
+    detector.set_mode("ptt")
+    detector.press()
+    events = run(detector, "." * 100)
+    assert len(events) == 1
+    assert isinstance(events[0], TurnEnded)
+    assert events[0].audio_ms == 3200
+    assert detector.release() == []  # the turn is over; a late key-up does nothing

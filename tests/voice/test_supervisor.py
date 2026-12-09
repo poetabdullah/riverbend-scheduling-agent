@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from riverbend.voice import protocol as p
@@ -38,8 +40,8 @@ def test_a_worker_that_dies_is_reported_with_its_exit_code() -> None:
             await worker.send(p.Synthesize(id=1, text="hello"))
             with pytest.raises(WorkerUnavailable, match="exit code 7"):
                 await worker.receive()
-            with pytest.raises(WorkerUnavailable, match="not running"):
-                await worker.send(p.Reset())
+            with pytest.raises(WorkerUnavailable, match="exit code 7"):
+                await worker.send(p.Reset())  # later callers see the same failure
         finally:
             await worker.stop()
 
@@ -88,3 +90,51 @@ def test_stopping_twice_or_before_starting_is_harmless() -> None:
         await worker.stop()
 
     run(scenario)
+
+
+@pytest.mark.parametrize(
+    ("mode", "message"),
+    [
+        ("ready_v2", "incompatible"),
+        ("big_prefix", "broke the protocol: frame_too_large"),
+        ("unknown_type", "broke the protocol: unknown_type"),
+    ],
+)
+def test_a_worker_with_the_wrong_version_or_a_broken_reply_fails_the_start(
+    mode: str, message: str
+) -> None:
+    async def scenario() -> None:
+        with pytest.raises(WorkerUnavailable, match=message):
+            await fake_worker(mode, stop_grace=0.2).start()
+
+    run(scenario)
+
+
+def test_cancelling_a_wait_never_leaves_half_a_frame_behind() -> None:
+    async def scenario() -> list[str]:
+        worker = fake_worker()
+        try:
+            await worker.start()
+            for request in range(1, 6):
+                await worker.send(p.Synthesize(id=request, text="one two three"))
+            seen: list[str] = []
+            done = 0
+            while done < 5:
+                try:
+                    message, _ = await asyncio.wait_for(worker.receive(), 0.0005)
+                except TimeoutError:
+                    continue  # a hang-up looks like this: the wait is cancelled mid-read
+                seen.append(message.type)
+                done += isinstance(message, p.SynthDone)
+            return seen
+        finally:
+            await worker.stop()
+
+    seen = run(scenario)
+    assert seen.count("synth_done") == 5
+    assert seen.count("audio_out") == 15
+
+
+def test_request_ids_are_unique_across_calls() -> None:
+    worker = fake_worker()
+    assert [worker.next_request_id() for _ in range(3)] == [1, 2, 3]

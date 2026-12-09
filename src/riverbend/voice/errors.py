@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+# The worker exits with this code when the speech models are not on disk; the server reads it.
+EXIT_MODELS_MISSING = 3
+
 
 class VoiceError(Exception):
     """Base of every voice error; `code` is stable and safe to show or log."""
@@ -25,3 +28,9 @@ class WorkerUnavailable(VoiceError):
     """The speech worker did not start, did not answer, or exited (R-161)."""
 
     code = "worker_unavailable"
+
+
+class CallSetupFailed(VoiceError):
+    """The agent for a new call could not be built (for example the API is unreachable)."""
+
+    code = "call_setup_failed"

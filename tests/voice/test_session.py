@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 
+from riverbend.voice import protocol as p
 from riverbend.voice.errors import WorkerUnavailable
 from riverbend.voice.session import CallState, VoiceSession
-from riverbend.voice.supervisor import WorkerProcess
-from tests.voice.conftest import FakeBrowser, fake_worker, run
+from tests.voice.conftest import FakeBrowser, SpyWorker, eventually, fake_worker, run
 from tests.voice.fakes import silence_frame, speech_frame
 
 
@@ -33,7 +34,7 @@ class StubAgent:
 class Call:
     """A started call with a pump running; closes the worker when the scenario ends."""
 
-    def __init__(self, worker: WorkerProcess, agent: StubAgent, greeting: str) -> None:
+    def __init__(self, worker: SpyWorker, agent: StubAgent, greeting: str) -> None:
         self.worker, self.agent = worker, agent
         self.browser = FakeBrowser()
         self.session = VoiceSession(
@@ -129,15 +130,59 @@ def test_a_long_reply_is_spoken_a_sentence_at_a_time_and_ends_once() -> None:
     assert len(call.browser.of_type("reply_done")) == 2  # the greeting and the reply
 
 
-def test_microphone_audio_is_dropped_while_the_agent_is_speaking() -> None:
+def test_microphone_audio_is_not_sent_to_the_worker_while_the_agent_is_speaking() -> None:
     async def steps(call: Call) -> None:
-        await call.browser.wait_for("reply_done")  # the greeting is still "playing": not listening
+        await call.browser.wait_for("reply_done")  # the greeting is still "playing"
         assert call.session.state is CallState.SPEAKING
         await call.say()
-        await asyncio.sleep(0.3)
-        assert call.browser.of_type("transcript") == []
+        assert call.worker.microphone_chunks() == 0
 
     scenario_call(steps, stt=["should not be heard"])
+
+
+def test_microphone_audio_is_not_sent_to_the_worker_while_the_agent_is_thinking() -> None:
+    release = threading.Event()
+
+    def slow(_text: str) -> str:
+        assert release.wait(10)
+        return "Done."
+
+    async def steps(call: Call) -> None:
+        await call.finish_greeting()
+        await call.say()
+        await call.browser.wait_for("transcript")
+        assert call.session.state is CallState.THINKING
+        before = call.worker.microphone_chunks()
+        await call.say(voiced=2, silent=2)
+        assert call.worker.microphone_chunks() == before
+        release.set()
+        await call.browser.wait_for("reply")
+
+    scenario_call(steps, stt=["hi"], agent=StubAgent(slow))
+
+
+def test_microphone_audio_is_not_sent_after_the_call_has_ended_or_when_a_chunk_is_too_big() -> None:
+    async def steps(call: Call) -> None:
+        await call.finish_greeting()
+        await call.session.on_microphone(speech_frame() * 200)  # over 64 KiB
+        assert call.worker.microphone_chunks() == 0
+        await call.session.on_microphone(speech_frame())  # a normal chunk goes through
+        assert call.worker.microphone_chunks() == 1
+        await call.session.end()
+        await call.session.on_microphone(speech_frame())
+        assert call.worker.microphone_chunks() == 1
+
+    scenario_call(steps)
+
+
+def test_a_click_is_reported_as_ignored_and_the_agent_is_not_called() -> None:
+    async def steps(call: Call) -> None:
+        await call.finish_greeting()
+        await call.say(voiced=1, silent=9)
+        assert (await call.browser.wait_for("ignored"))["reason"] == "too_short"
+
+    call = scenario_call(steps, stt=["unused"])
+    assert call.agent.heard == []
 
 
 def test_a_pause_with_nothing_recognized_is_ignored_and_the_agent_is_not_called() -> None:
@@ -172,8 +217,7 @@ def test_the_push_to_talk_key_does_nothing_in_automatic_mode() -> None:
         await call.session.on_control({"type": "ptt", "state": "down"})
         await call.say(voiced=0, silent=5)
         await call.session.on_control({"type": "ptt", "state": "up"})
-        await asyncio.sleep(0.3)
-        assert call.browser.of_type("transcript") == []
+        assert [m for m, _ in call.worker.sent if isinstance(m, p.Ptt)] == []
 
     scenario_call(steps, stt=["unused"])
 
@@ -230,12 +274,80 @@ def test_a_worker_that_dies_during_the_call_surfaces_from_the_pump() -> None:
     run(go)
 
 
-def test_microphone_chunks_larger_than_the_limit_are_dropped() -> None:
+def test_a_hang_up_mid_reply_does_not_leak_into_the_next_call() -> None:
+    """The worker is shared: what the first call left queued must not reach the second."""
+
+    async def go() -> tuple[FakeBrowser, int]:
+        worker = fake_worker(stt=["hello"])
+        first_browser, second_browser = FakeBrowser(), FakeBrowser()
+        long_reply = StubAgent("One two three. Four five six. Seven eight nine. Ten eleven twelve.")
+        first = VoiceSession(
+            worker, first_browser, long_reply, "Hello.", silence_ms=200, clock=time.perf_counter
+        )
+        try:
+            await worker.start()
+            pump = asyncio.create_task(first.pump())
+            await first.start()
+            await first_browser.wait_for("reply_done")
+            await first.on_control({"type": "playback_done"})
+            for _ in range(6):
+                await first.on_microphone(speech_frame())
+            for _ in range(9):
+                await first.on_microphone(silence_frame())
+            await first_browser.wait_for("reply")  # four sentences are now queued in the worker
+            await first.end()
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+
+            second = VoiceSession(
+                worker,
+                second_browser,
+                StubAgent(),
+                "Welcome back now.",
+                silence_ms=200,
+                clock=time.perf_counter,
+            )
+            pump = asyncio.create_task(second.pump())
+            await second.start()
+            await second_browser.wait_for("reply_done")
+            await eventually(lambda: len(second_browser.audio) >= 3)
+            pump.cancel()
+            await asyncio.gather(pump, return_exceptions=True)
+            return second_browser, 3
+        finally:
+            await worker.stop()
+
+    browser, words = run(go)
+    assert len(browser.audio) == words  # only its own greeting, three words
+    assert len(browser.of_type("reply_done")) == 1
+
+
+def test_ending_a_call_tells_the_caller_first_signals_once_and_is_safe_to_repeat() -> None:
     async def steps(call: Call) -> None:
         await call.finish_greeting()
-        await call.session.on_microphone(speech_frame() * 200)  # over 64 KiB
-        await call.say()
-        await call.browser.wait_for("reply")  # the agent has answered, so it has been called
-        assert call.agent.heard == ["ok"]
+        await call.session.end("The line is going down.")
+        await call.session.end("again")
+        assert call.session.ended.is_set()
+        assert [m["message"] for m in call.browser.of_type("error")] == ["The line is going down."]
 
-    scenario_call(steps, stt=["ok"])
+    scenario_call(steps)
+
+
+def test_a_hang_up_mid_turn_closes_the_agent_only_after_its_turn_finishes() -> None:
+    release = threading.Event()
+
+    def slow(_text: str) -> str:
+        assert release.wait(10)
+        return "Too late."
+
+    async def steps(call: Call) -> None:
+        await call.finish_greeting()
+        await call.say()
+        await call.browser.wait_for("transcript")
+        await eventually(lambda: call.session._handling is not None)
+        await call.session.end()
+        assert not call.agent.closed  # the thread is still inside `handle`
+        release.set()
+        await eventually(lambda: call.agent.closed)
+
+    scenario_call(steps, stt=["hi"], agent=StubAgent(slow))

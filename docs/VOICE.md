@@ -22,7 +22,7 @@ The same agent core, spoken to in a browser. This file states only what the code
 | Text to speech | Kokoro multi-lang v1.0, fp32, speaker `af_heart`, through sherpa-onnx | Streams a piece per sentence |
 | Language model | Claude, through the existing agent core | The only hosted model |
 
-Models come from `make voice-models`, which checks each archive against a SHA-256 pinned in `scripts/fetch_voice_models.py` (R-168).
+Models come from `make voice-models`, which checks each archive against a SHA-256 pinned in `scripts/voice_models.json` (R-168). The worker imports no network library (`tests/voice/test_layering_voice.py`), so no audio can leave the machine from it.
 
 ## Why one interpreter and a worker subprocess (A-32)
 The brief fixes local open-source speech models, one process and a worker. On this machine (2019 Intel Mac, no Apple silicon, no NVIDIA) wheels decide what can run:
@@ -34,7 +34,7 @@ The brief fixes local open-source speech models, one process and a worker. On th
 **Correction.** My first feasibility table said `sherpa-onnx` had no 3.14 or 3.15 wheel for Intel macOS, which led to a plan for a second, Python 3.13 interpreter. That was wrong (I had read the file list of 2.0.4). It was re-checked on 9 December 2026, the 3.13 plan was dropped, and A-32 records the revised decision.
 
 ## The worker protocol (A-33, R-163)
-Length-prefixed frames over the worker's standard input and output: a JSON header (`type` plus fields) and an optional PCM payload, version 1, versions checked in `hello`/`ready`. The messages are documented in the `voice/protocol.py` docstring and pinned by `tests/voice/golden_frames.json`, which was built with `struct` and `json` separately from the encoder and is checked in both directions. The worker's real stdout is moved to a private descriptor, so a library that prints cannot corrupt the stream. A fake worker (`tests/voice/fake_worker.py`) speaks the same protocol, so the server tests run with no models and no audio device.
+Length-prefixed frames over the worker's standard input and output: a JSON header (`type` plus fields) and an optional PCM payload, version 1; the worker refuses a `hello` with another version and the server refuses a `ready` with another version. The messages are documented in the `voice/protocol.py` docstring and pinned by `tests/voice/golden_frames.json`, which was built with `struct` and `json` separately from the encoder and is checked in both directions. The worker's real stdout is moved to a private descriptor, so a library that prints cannot corrupt the stream. A fake worker (`tests/voice/fake_worker.py`) speaks the same protocol, so the server tests run with no models and no audio device.
 
 ## Turn taking (A-35, R-165)
 - **Automatic (default).** Silero marks speech; the turn ends after 700 ms of silence (`VOICE_SILENCE_MS`); speech with under 300 ms voiced is dropped (`VOICE_MIN_UTTERANCE_MS`); a turn is cut at 30 s; 320 ms before the first speech frame is kept. These are starting values, not tuned.
@@ -59,9 +59,9 @@ Length-prefixed frames over the worker's standard input and output: a JSON heade
 - One turn at a time. While the agent thinks or speaks, microphone audio is dropped; there is no barge-in and no cancelling of speech.
 - No silence reprompt, no holding phrase, no reply length cap.
 - The reply text is spoken as written; confirmation codes, dates and times are not yet rendered for the ear. Kokoro reads "S, G, P, M, H, B, one, zero" as the agent writes it.
-- A worker crash ends the call with a message; it is not restarted (R-162 is recorded, not built).
+- A worker crash ends the call with a message; it is not restarted (R-162 is recorded, not built). A hang-up mid-reply leaves the worker finishing the queued sentences; the next call ignores them (request ids are unique across calls) but waits behind them.
 - One call at a time; a second caller is told the line is busy. Transcripts are not saved.
-- The browser page has been checked by a syntax check and string tests of its settings (`tests/voice/test_web.py`), not driven in a real browser by an automated test; the audio path in a browser needs a manual run.
+- The browser page is not driven in a real browser by an automated test. `tests/voice/test_web.py` checks the microphone settings in the source, and, when Node is installed, syntax-checks both scripts and runs the capture worklet on a tone to show it emits 16 kHz frames of 512 samples; the microphone, the WebSocket and playback in a browser need a manual run.
 - Real models are tested by hand (`make voice-models-test`): synthesis to recognition round trip, and a whole call over the WebSocket against the real worker with a stub agent. CI uses the fake worker.
 
 ## Commands

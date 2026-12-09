@@ -2,7 +2,8 @@
 
 Run as a subprocess by the supervisor, session and server tests. Behaviour by environment:
 FAKE_STT (JSON list of transcripts), FAKE_MODE = ok | silent (never answers hello) | refuse
-(answers with an error) | missing (exits 3 like missing models) | crash_on_synth (exits 7).
+(answers with an error) | ready_v2 | big_prefix | unknown_type (each answers hello with a
+broken reply) | missing (exits 3 like missing models) | crash_on_synth (exits 7).
 """
 
 from __future__ import annotations
@@ -35,6 +36,19 @@ def main() -> int:
         return 3
     if mode == "silent":
         time.sleep(60)
+        return 0
+    if mode in ("ready_v2", "big_prefix", "unknown_type"):
+        p.read_body(sys.stdin.buffer)
+        if mode == "ready_v2":
+            out.write(p.encode(p.Ready(version=2, stt="s", tts="t", tts_sample_rate=24000)))
+        elif mode == "big_prefix":
+            out.write(b"\xff\xff\xff\xff")
+        else:
+            header = b'{"type":"bogus"}'
+            body = len(header).to_bytes(2, "big") + header
+            out.write(len(body).to_bytes(4, "big") + body)
+        out.flush()
+        time.sleep(30)
         return 0
     if mode == "refuse":
         p.read_body(sys.stdin.buffer)

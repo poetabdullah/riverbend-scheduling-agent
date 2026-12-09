@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
+from riverbend.voice.errors import CallSetupFailed
 from riverbend.voice.server import create_voice_app, origin_allowed
 from riverbend.voice.session import CallAgent
 from tests.voice.conftest import fake_worker
@@ -135,3 +136,63 @@ def test_a_worker_that_dies_mid_call_tells_the_caller_and_ends_the_call() -> Non
     ):
         error = read_until(socket, "error")
         assert "speech worker stopped" in error["message"]
+
+
+def build_with(agent: StubAgent, stt: list[str]) -> TestClient:
+    def factory() -> tuple[CallAgent, str]:
+        return agent, "Hello there."
+
+    return TestClient(
+        create_voice_app(fake_worker("ok", stt), factory, silence_ms=200), base_url=BASE
+    )
+
+
+def speak_one_turn(socket: WebSocketTestSession) -> None:
+    read_until(socket, "reply_done")
+    socket.send_text(json.dumps({"type": "playback_done"}))
+    for _ in range(6):
+        socket.send_bytes(speech_frame())
+    for _ in range(9):
+        socket.send_bytes(silence_frame())
+
+
+def test_an_agent_failure_tells_the_caller_closes_the_socket_and_frees_the_line() -> None:
+    def boom(_text: str) -> str:
+        raise RuntimeError("model timeout")
+
+    with build_with(StubAgent(boom), ["hi", "hi"]) as client:
+        with client.websocket_connect("/ws", headers=ORIGIN) as socket:
+            speak_one_turn(socket)
+            assert "went wrong" in read_until(socket, "error")["message"]
+            assert socket.receive()["type"] == "websocket.close"
+        with client.websocket_connect("/ws", headers=ORIGIN) as again:
+            assert read_until(again, "ready")["sample_rate"] == 24000  # not "busy"
+            again.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_a_call_that_cannot_be_set_up_says_why_and_closes() -> None:
+    def factory() -> tuple[CallAgent, str]:
+        raise CallSetupFailed("The scheduling system is not available: no route")
+
+    app = create_voice_app(fake_worker(), factory, silence_ms=200)
+    with (
+        TestClient(app, base_url=BASE) as client,
+        client.websocket_connect("/ws", headers=ORIGIN) as socket,
+    ):
+        error = read_until(socket, "error")
+        assert (error["code"], "not available" in error["message"]) == ("call_setup_failed", True)
+        assert socket.receive()["type"] == "websocket.close"
+
+
+@pytest.mark.parametrize(
+    "junk", ["[" * 100_000, "x" * 10_000, '{"type":"ptt","state":"down"}' + " " * 5000]
+)
+def test_an_oversized_or_deeply_nested_control_message_is_ignored(junk: str) -> None:
+    with (
+        build_with(StubAgent(), []) as client,
+        client.websocket_connect("/ws", headers=ORIGIN) as socket,
+    ):
+        read_until(socket, "ready")
+        socket.send_text(junk)
+        read_until(socket, "reply_done")  # the call is still alive
+        socket.send_text(json.dumps({"type": "hangup"}))

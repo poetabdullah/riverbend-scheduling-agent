@@ -142,3 +142,10 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("keyup", (event) => {
   if (event.code === "Space" && spaceHeld) { spaceHeld = false; event.preventDefault(); key("up"); }
 });
+// A key-up that never arrives (the window lost focus) must not leave the microphone open.
+function releaseAll() {
+  if (spaceHeld) spaceHeld = false;
+  if (talkButton.classList.contains("active")) key("up");
+}
+window.addEventListener("blur", releaseAll);
+document.addEventListener("visibilitychange", () => document.hidden && releaseAll());

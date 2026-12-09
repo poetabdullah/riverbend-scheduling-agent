@@ -60,7 +60,8 @@ class VoiceSession:
         self.state = CallState.SPEAKING
         self._mode = "auto"
         self._pending: set[int] = set()
-        self._next_id = 0
+        self.ended = asyncio.Event()
+        self._handling: asyncio.Future[str] | None = None
         self._turn: dict[str, int] = {}
         self._first_audio: dict[int, int] = {}
         self._tasks: set[asyncio.Task[None]] = set()
@@ -111,9 +112,9 @@ class VoiceSession:
                 await self._browser.send_json({"type": "ignored", "reason": message.reason})
             case p.Transcript():
                 await self._on_transcript(message)
-            case p.AudioOut():
+            case p.AudioOut(id=request) if request in self._pending:
                 await self._browser.send_audio(payload)
-            case p.SynthDone():
+            case p.SynthDone(id=request) if request in self._pending:
                 await self._on_synth_done(message)
             case p.WorkerError():
                 await self._on_worker_error(message)
@@ -136,8 +137,11 @@ class VoiceSession:
 
     async def _respond(self, text: str) -> None:
         started = self._clock()
+        # The thread cannot be interrupted, so a hang-up must not cancel the wait on it: `end`
+        # closes the agent only once `handle` has finished (see `_close_agent_when_idle`).
+        self._handling = asyncio.ensure_future(asyncio.to_thread(self._agent.handle, text))
         try:
-            reply = await asyncio.to_thread(self._agent.handle, text)
+            reply = await asyncio.shield(self._handling)
         except Exception as problem:  # noqa: BLE001 - reported to the caller, logged by type only
             logger.error("the agent failed on a spoken turn: %s", type(problem).__name__)
             await self.end("Something went wrong on our side. Please call again.")
@@ -149,10 +153,12 @@ class VoiceSession:
     async def _say(self, text: str) -> None:
         self.state = CallState.SPEAKING
         await self._browser.send_json({"type": "state", "state": "speaking"})
-        for piece in sentences(text) or [text]:
-            self._next_id += 1
-            self._pending.add(self._next_id)
-            await self._worker.send(p.Synthesize(id=self._next_id, text=piece))
+        # Register every piece before the first is sent, so the call cannot look finished while
+        # later pieces are still to be queued.
+        requests = [(self._worker.next_request_id(), piece) for piece in sentences(text) or [text]]
+        self._pending.update(request for request, _ in requests)
+        for request, piece in requests:
+            await self._worker.send(p.Synthesize(id=request, text=piece))
 
     async def _on_synth_done(self, message: p.SynthDone) -> None:
         self._pending.discard(message.id)
@@ -191,9 +197,29 @@ class VoiceSession:
         task.add_done_callback(self._tasks.discard)
 
     async def end(self, reason: str | None = None) -> None:
-        self.state = CallState.ENDED
-        for task in list(self._tasks):
-            task.cancel()
-        self._agent.close()
+        """End the call once: tell the caller why, stop our tasks, close the agent, signal."""
+        if self.state is CallState.ENDED:
+            return
         if reason:
             await self._browser.send_json({"type": "error", "code": "ended", "message": reason})
+        self.state = CallState.ENDED
+        current = asyncio.current_task()
+        for task in list(self._tasks):
+            if task is not current:
+                task.cancel()
+        self._close_agent_when_idle()
+        self.ended.set()
+
+    def _close_agent_when_idle(self) -> None:
+        """Close the agent after a turn still running in its thread has finished."""
+        running = self._handling
+        if running is None or running.done():
+            self._agent.close()
+            return
+
+        def close(finished: asyncio.Future[str]) -> None:
+            if not finished.cancelled():
+                finished.exception()  # mark it retrieved; a late failure is not reported
+            self._agent.close()
+
+        running.add_done_callback(close)
