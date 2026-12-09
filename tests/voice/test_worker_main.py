@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from riverbend.voice import protocol as p
-from riverbend.voice.errors import EXIT_MODELS_MISSING
+from riverbend.voice.errors import EXIT_ESPEAK_UNAVAILABLE, EXIT_MODELS_MISSING
 from riverbend.voice.turns import TurnConfig
 from riverbend.voice.worker import __main__ as worker_main
 from riverbend.voice.worker.engines import (
@@ -22,6 +22,7 @@ from riverbend.voice.worker.engines import (
     Tts,
     Vad,
 )
+from riverbend.voice.worker.espeak import EspeakUnavailable
 from tests.voice.fakes import FakeStt, FakeTts, FakeVad
 
 PINS = Path(__file__).resolve().parents[2] / "scripts" / "voice_models.json"
@@ -84,3 +85,18 @@ def test_what_the_worker_looks_for_is_what_the_download_script_installs() -> Non
 
 def test_the_turn_defaults_are_the_documented_ones() -> None:
     assert (TurnConfig().silence_ms, TurnConfig().min_utterance_ms) == (700, 300)
+
+
+def test_an_unloadable_pronunciation_library_exits_with_its_own_code_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lay_out_models(tmp_path)
+
+    def no_library(_paths: ModelPaths) -> tuple[Vad, Stt, Tts]:
+        raise EspeakUnavailable("cannot load espeak-ng from /nowhere")
+
+    code = worker_main.serve(
+        {"RIVERBEND_VOICE_MODELS": str(tmp_path)}, io.BytesIO(), io.BytesIO(), no_library
+    )
+    assert code == EXIT_ESPEAK_UNAVAILABLE == 4
+    assert "pronunciation library could not be loaded" in capsys.readouterr().err

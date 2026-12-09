@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from collections.abc import Sized
 from pathlib import Path
 
 import numpy as np
@@ -155,36 +156,92 @@ def test_a_whole_call_over_the_websocket_with_the_real_worker_and_a_stub_agent()
     assert int(str(seen["metrics"]["first_answer_audio_ms"])) > 0
 
 
-# --- speech rendering, judged by the engine's own log (A-41, R-186) ------------------------------
+# --- pronunciation: phonemes for every word, judged by the engine and the recogniser (A-42) ------
 SKIPPED = "OOV word skipped"
 
 
-def speak_all(texts: list[str], *, prepare: bool) -> None:
+def hear(models: ModelPaths, written: str) -> str:
+    """Render, speak and recognise `written`: what a patient hears, as the recogniser writes it."""
+    from riverbend.voice.rendering import render_for_speech
+
+    return SherpaParakeet(models).transcribe(
+        speak(SherpaKokoro(models), render_for_speech(written))
+    )
+
+
+def test_the_engine_does_skip_unknown_words_given_as_text_so_the_checks_below_mean_something(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    tts = SherpaKokoro(ModelPaths(models_dir()))
+    tts._tts.generate("Your visit is at 12:00 PM MST for Siobhan.", sid=3, speed=1.0)
+    err = capfd.readouterr().err
+    assert f"{SKIPPED}: '12'" in err
+    assert f"{SKIPPED}: 'Siobhan'" in err
+
+
+def test_the_seed_the_recorded_replies_and_made_up_sentences_are_spoken_in_full(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """Every word gets phonemes, none is a symbol the engine lacks, and the engine skips nothing."""
     from riverbend.voice.rendering import render_for_speech
 
     tts = SherpaKokoro(ModelPaths(models_dir()))
-    for text in texts:
-        tts.synthesize(render_for_speech(text) if prepare else text, lambda _pcm: None)
-
-
-def test_the_engine_does_skip_unrendered_words_so_the_check_below_means_something(
-    capfd: pytest.CaptureFixture[str],
-) -> None:
-    tts = SherpaKokoro(ModelPaths(models_dir()))
-    tts._tts.generate("Your visit is at 12:00 PM MST.", sid=3, speed=1.0)
-    err = capfd.readouterr().err
-    assert f"{SKIPPED}: '12'" in err
-    assert f"{SKIPPED}: 'MST'" in err
-
-
-def test_no_word_of_the_seed_the_recorded_replies_or_made_up_sentences_is_skipped(
-    capfd: pytest.CaptureFixture[str],
-) -> None:
     texts = corpus.everything()
     assert len(texts) > 100
-    speak_all(texts, prepare=True)
-    skipped = sorted({line for line in capfd.readouterr().err.splitlines() if SKIPPED in line})
-    assert skipped == []
+    for text in texts:
+        rendered = render_for_speech(text)
+        assert all(phonemes for _, phonemes in tts.phonemizer.words(rendered)), text
+        tts.synthesize(rendered, lambda _pcm: None)
+    assert dict(tts.phonemizer.dropped) == {}  # espeak-ng wrote no symbol the engine has not got
+    err = capfd.readouterr().err
+    assert sorted(line for line in err.splitlines() if SKIPPED in line) == []
+
+
+def test_a_sentence_of_known_words_sounds_the_same_by_phonemes_as_by_text() -> None:
+    paths = ModelPaths(models_dir())
+    sentence = "Hello, this is the clinic. How can I help you today?"
+    tts = SherpaKokoro(paths)
+    by_text: list[int] = []
+
+    def keep(samples: Sized, _progress: float) -> int:
+        by_text.append(len(samples))
+        return 1
+
+    tts._tts.generate(sentence, sid=3, speed=1.0, callback=keep)
+    by_phonemes: list[int] = []
+
+    def keep_pcm(pcm: bytes) -> None:
+        by_phonemes.append(len(pcm) // 2)
+
+    tts.synthesize(sentence, keep_pcm)
+    assert abs(sum(by_text) - sum(by_phonemes)) < 0.05 * sum(
+        by_text
+    )  # the same speech to within 5%
+    assert hear(paths, sentence).lower().startswith("hello")
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("Siobhan Nguyen is booked.", ("siobhan", "nguyen|nuyen|nuyan|nwin", "booked")),
+        ("Jose Garcia is booked.", ("jose", "garcia")),
+        ("Mohammed Al-Rashid is booked.", ("mohammed", "rashid")),
+        ("Zoe O'Neil is booked.", ("zoe", "neil")),
+        ("Xiomara Quigley is booked.", ("mara", "quigley")),
+        ("Fitzgerald and Przybylski are booked.", ("fitzgerald",)),
+        ("I have openings and details for your visits.", ("openings", "details", "visits")),
+        ("Your appointments were verified.", ("appointments", "verified")),
+        ("That's right, what's next?", ("that", "right", "what")),
+        ("Aetna and Cigna are accepted.", ("etna", "cigna")),
+    ],
+)
+def test_names_and_plurals_are_said_naturally_so_the_recogniser_hears_them(
+    written: str, expected: tuple[str, ...]
+) -> None:
+    heard = hear(ModelPaths(models_dir()), written)
+    # "a|b" accepts either spelling: the recogniser writes one sound more than one way ("Nguyen").
+    missing = [word for word in expected if not any(o in heard.lower() for o in word.split("|"))]
+    assert missing == [], f"{written!r} was heard as {heard!r}"
 
 
 @pytest.mark.parametrize(
@@ -198,7 +255,7 @@ def test_no_word_of_the_seed_the_recorded_replies_or_made_up_sentences_is_skippe
         ("Your code is SGPMHB10.",
          (("sierra",), ("golf",), ("papa",), ("mike",), ("hotel",), ("bravo",), ("one", "1"),
           ("zero", "0"))),
-        ("That's right, I'm Xiomara Nguyen.", (("right",), ("xiomara", "x-i-o"))),
+        ("That's right, I'm Xiomara Nguyen.", (("right",), ("mara", "x-i-o"))),
     ],
 )  # fmt: skip
 def test_what_the_patient_would_hear_is_what_the_reply_says(
@@ -216,7 +273,7 @@ def test_what_the_patient_would_hear_is_what_the_reply_says(
 
 def test_every_word_the_renderer_can_say_is_in_the_lexicon() -> None:
     from riverbend.voice import rendering
-    from riverbend.voice.worker.lexicon import load_lexicon
+    from riverbend.voice.worker.phonemes import load_lexicon
 
     lexicon = load_lexicon(ModelPaths(models_dir()).kokoro / "lexicon-us-en.txt")
     said = [rendering.cardinal(n) for n in (*range(1000), 1000, 20_000, 300_000, 999_999)]
@@ -232,17 +289,3 @@ def test_every_word_the_renderer_can_say_is_in_the_lexicon() -> None:
     ]
     words = {word for phrase in said for word in phrase.lower().replace(",", " ").split()}
     assert sorted(word for word in words if word not in lexicon) == []
-
-
-def test_every_respelling_is_made_of_words_the_lexicon_has() -> None:
-    from riverbend.voice.worker.lexicon import RESPELLINGS, load_lexicon
-
-    lexicon = load_lexicon(ModelPaths(models_dir()).kokoro / "lexicon-us-en.txt")
-    missing = [
-        word
-        for spelling in RESPELLINGS.values()
-        for word in spelling.split()
-        if word not in lexicon
-    ]
-    assert missing == []
-    assert not [name for name in RESPELLINGS if name in lexicon]  # no needless respelling

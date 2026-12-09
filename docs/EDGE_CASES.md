@@ -125,26 +125,36 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | SP-04 | A phone number | By digit groups | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-05 | "MST" | "Mountain Time" | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-06 | A confirmation code or a handoff reference, written compactly or already spelled | Letter by letter with the phonetic alphabet, in groups of four | voice | exists | tests/voice/test_rendering.py | R-192 |
-| SP-07 | Every word of the seed, the recorded replies and fixed sample sentences with names, codes and phone numbers | The speech engine skips no word (its own log is the check) | voice | manual | tests/voice/test_engines_models.py | R-186 |
-| SP-08 | A name the lexicon lacks ("Siobhan", "Nguyen", "Xiomara", "Mohammed Al-Rashid", "O'Neil") | Said naturally from espeak-ng's phonemes, never skipped and never spelled | voice | new | TBD [pronunciation] | R-186 |
-| SP-09 | A contraction the lexicon lacks ("that's", "what's") | Said naturally, as one word | voice | new | TBD [pronunciation] | R-186 |
-| SP-10 | A plural or tense the lexicon lacks ("openings", "verified", "visits") | Said naturally in its own form, not reduced to a base word | voice | new | TBD [pronunciation] | R-186 |
-| SP-11 | Brackets, slashes, a stray apostrophe, letters and digits run together | Set apart from the words | voice | exists | tests/voice/test_lexicon_guard.py | R-186 |
+| SP-07 | Every word of the seed, the recorded replies and fixed sample sentences with names, codes and phone numbers | Every word gets phonemes, none is a symbol the engine lacks, and the engine skips nothing (manual, real models) | voice | manual | tests/voice/test_engines_models.py | R-186 |
+| SP-08 | A name the lexicon lacks ("Siobhan", "Nguyen", "Xiomara", "Mohammed Al-Rashid", "O'Neil") | Said naturally from espeak-ng's phonemes, never skipped and never spelled | voice | exists | tests/voice/test_espeak.py | R-186 |
+| SP-09 | A contraction the lexicon lacks ("that's", "what's") | Said naturally, as one word | voice | exists | tests/voice/test_espeak.py | R-186 |
+| SP-10 | A plural or tense the lexicon lacks ("openings", "verified", "visits") | Said naturally in its own form, not reduced to a base word | voice | exists | tests/voice/test_espeak.py | R-186 |
+| SP-11 | Brackets, slashes, hyphens, symbols and stray apostrophes in a reply | Only separators between words; nothing is glued to a word | voice | exists | tests/voice/test_phonemes.py | R-186 |
 | SP-12 | The reply the page shows | The written text; only the audio is rendered | voice | exists | tests/voice/test_session.py | R-185 |
 | SP-13 | A time with a leading zero or an hour past 12 and no AM or PM ("08:00", "17:00", "00:00") | Read as the 24-hour clock | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-14 | A time with no AM or PM and no leading zero ("2:00") | The hour is said and no part of the day is invented | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-15 | An ISO date or date and time, or month/day/year | Read as a date; a time zone offset is not read as a time | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-16 | A quantity with a comma ("1,950 patients"), a postal code, a number too large for words | A quantity in words; digit by digit; digit by digit, never an error | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-17 | A symbol ("<5", "15+", "-5", "#4", "%", "$") | Said as words | voice | exists | tests/voice/test_rendering.py | R-185 |
-| SP-18 | An accented name ("José") | Said with its own pronunciation, from the accented spelling | voice | new | TBD [pronunciation] | R-186 |
-| SP-19 | Any text at all passed to the renderer | It never raises and what reaches the engine is only letters and ordinary punctuation | voice | exists | tests/voice/test_rendering.py | R-185 |
+| SP-18 | An accented name ("José") | Said with its own pronunciation, from the accented spelling | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-19 | Any text at all passed to the renderer | It never raises and no digit is left for the speech engine | voice | exists | tests/voice/test_rendering.py | R-185 |
 | SP-20 | Every word the renderer itself can say | It is in the speech lexicon | voice | manual | tests/voice/test_engines_models.py | R-186 |
-| SP-21 | A word in the engine's own lexicon | Its lexicon phonemes are used unchanged, so a sentence of known words sounds as before | voice | new | TBD [pronunciation] | R-186 |
-| SP-22 | An insurer or clinic name espeak-ng mispronounces ("Aetna") | A pronunciation override wins over espeak-ng | voice | new | TBD [pronunciation] | R-186 |
-| SP-23 | A word for which espeak-ng returns nothing | Spelled letter by letter as a last resort, never skipped | voice | new | TBD [pronunciation] | R-186 |
-| SP-24 | A phoneme espeak-ng writes that the engine has no symbol for ("\u1d7b") | Mapped to the nearest engine phoneme, or dropped and counted, never passed on | voice | new | TBD [pronunciation] | R-186 |
-| SP-25 | A very long sentence | Cut at punctuation into pieces the engine accepts, with no word lost | voice | new | TBD [pronunciation] | R-186 |
-| SP-26 | espeak-ng cannot be loaded when the worker starts | The worker refuses to start and the caller is told plainly | voice | new | TBD [pronunciation] | R-193 |
+| SP-21 | A word in the engine's own lexicon | Its lexicon phonemes are used unchanged and espeak-ng is not called | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-22 | An insurer or clinic name espeak-ng mispronounces ("Aetna") | A pronunciation override wins over espeak-ng | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-23 | A word for which espeak-ng returns nothing | Spelled letter by letter as a last resort; a character with no sound at all is skipped and counted, never passed on | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-24 | A phoneme espeak-ng writes that the engine has no symbol for | Mapped to the nearest engine phoneme, or dropped and counted, never passed on | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-25 | A very long sentence | Cut at punctuation into pieces the engine accepts, with no word lost | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-26 | espeak-ng cannot be loaded when the worker starts | The worker refuses to start and the caller is told plainly | voice | exists | tests/voice/test_worker_main.py | R-193 |
+| SP-27 | Names and plurals spoken by the engine, recognised back ("Siobhan Nguyen", "Mohammed Al-Rashid", "openings and details", "that's right") | The recogniser writes the same words (manual, real models; recognised speech is not a listener) | voice | manual | tests/voice/test_engines_models.py | R-186 |
+| SP-28 | A sentence made only of lexicon words | Sounds the same by phonemes as by text, to within 5% of its length (manual, real models) | voice | manual | tests/voice/test_engines_models.py | R-186 |
+| SP-29 | Every word of the corpus | espeak-ng returns phonemes for it (CI, real espeak-ng library) | voice | exists | tests/voice/test_corpus_sayable.py | R-186 |
+| SP-30 | An acronym in capitals ("ID", "US", "MRI") | Read by espeak-ng as an acronym, not as the lexicon word "id" or "us" | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-31 | An override for a name the lexicon also has | The override wins | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-32 | Text that is only punctuation, or a mark with nothing before it ("...", "?!") | No piece is only punctuation; the mark joins the piece before it | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-33 | One word longer than the engine accepts | Cut in pieces, nothing lost | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-34 | A curly apostrophe or a language-switch mark in espeak-ng's output | Read like a straight apostrophe; the mark is not spoken | voice | exists | tests/voice/test_phonemes.py | R-186 |
+| SP-35 | The engine returns no audio for a non-empty reply | An error the call reports, not silence | voice | exists | tests/voice/test_engine_helpers.py | R-186 |
+| SP-36 | A digit in another form ("²", Arabic-Indic digits) | Said as a digit word, never an error | voice | exists | tests/voice/test_rendering.py | R-185 |
 
 ## What is heard (spoken forms written out)
 | ID | Situation | Expected | Where | Status | Test | Req |

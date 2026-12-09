@@ -11,6 +11,7 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.13",
     "anthropic>=0.40",
+    "espeakng-loader==0.2.4",
     "fastapi>=0.115",
     "httpx2>=2.17.1",
     "numpy>=2.0",
@@ -73,6 +74,13 @@ extend-exclude = [".local"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "C4", "PT", "RUF", "DTZ", "BLE", "C90"]
 
+# IPA symbols are the content of the phoneme conversion and its tests; RUF001 would flag each
+# one as a look-alike of an ASCII character.
+[tool.ruff.lint.per-file-ignores]
+"src/riverbend/voice/worker/phonemes.py" = ["RUF001"]
+"tests/voice/test_phonemes.py" = ["RUF001"]
+"tests/voice/test_espeak.py" = ["RUF001"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
@@ -89,10 +97,10 @@ explicit_package_bases = true
 module = "tests.contract.*"
 disallow_any_generics = false
 
-# sherpa-onnx ships no type stubs or py.typed marker. It is imported in one file
-# (voice/worker/engines.py), behind interfaces that are typed.
+# sherpa-onnx and espeakng-loader ship no type stubs or py.typed marker. Each is imported in one
+# file (voice/worker/engines.py), behind interfaces that are typed.
 [[tool.mypy.overrides]]
-module = "sherpa_onnx"
+module = ["sherpa_onnx", "espeakng_loader"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

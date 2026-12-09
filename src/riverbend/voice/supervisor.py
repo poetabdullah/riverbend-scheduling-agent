@@ -16,7 +16,12 @@ import itertools
 from collections.abc import Mapping, Sequence
 
 from riverbend.voice import protocol as p
-from riverbend.voice.errors import EXIT_MODELS_MISSING, ProtocolError, WorkerUnavailable
+from riverbend.voice.errors import (
+    EXIT_ESPEAK_UNAVAILABLE,
+    EXIT_MODELS_MISSING,
+    ProtocolError,
+    WorkerUnavailable,
+)
 
 Item = tuple[p.Message, bytes] | WorkerUnavailable
 
@@ -158,5 +163,10 @@ class WorkerProcess:
         if code == EXIT_MODELS_MISSING:
             return WorkerUnavailable(
                 "The speech models are not installed. Run `make voice-models`, then start again."
+            )
+        if code == EXIT_ESPEAK_UNAVAILABLE:
+            return WorkerUnavailable(
+                "The pronunciation library (espeak-ng) could not be loaded. "
+                "Run `uv sync` to reinstall it, then start again."
             )
         return WorkerUnavailable(f"The speech worker stopped (exit code {code}).")

@@ -16,7 +16,8 @@ from typing import Final, Protocol
 import numpy as np
 
 from riverbend.voice.turns import FRAME_SAMPLES, SAMPLE_RATE
-from riverbend.voice.worker.lexicon import guard_unknown_words, load_lexicon
+from riverbend.voice.worker.espeak import Espeak, EspeakUnavailable
+from riverbend.voice.worker.phonemes import Phonemizer, load_lexicon, load_tokens
 
 # Speaker 3 is `af_heart`, read from the model's own speaker table (metadata `id2speaker`).
 KOKORO_SPEAKER_ID: Final = 3
@@ -148,9 +149,16 @@ class SherpaKokoro:
         )
         model = sherpa_onnx.OfflineTtsModelConfig(kokoro=kokoro, num_threads=_THREADS)
         self._tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
-        self._lexicon = load_lexicon(folder / "lexicon-us-en.txt")
+        self.phonemizer = Phonemizer(
+            load_lexicon(folder / "lexicon-us-en.txt"),
+            load_tokens(folder / "tokens.txt"),
+            load_espeak().phonemes,
+        )
 
     def synthesize(self, text: str, on_audio: Callable[[bytes], None]) -> None:
+        chunks = self.phonemizer.chunks(text)
+        if not chunks:
+            return
         delivered = False
 
         def piece(samples: np.ndarray, _progress: float) -> int:
@@ -159,10 +167,31 @@ class SherpaKokoro:
             on_audio(_pcm16(samples))
             return 1  # keep going
 
-        text = guard_unknown_words(text, self._lexicon.__contains__)  # nothing is skipped (R-186)
-        audio = self._tts.generate(text, sid=KOKORO_SPEAKER_ID, speed=1.0, callback=piece)
+        import sherpa_onnx
+
+        config = sherpa_onnx.GenerationConfig()
+        config.sid = KOKORO_SPEAKER_ID
+        config.speed = 1.0
+        config.phoneme_codepoints = [[ord(char) for char in chunk] for chunk in chunks]
+        audio = self._tts.generate("", config, callback=piece)
         if not delivered:  # a build that returns the audio whole instead of in pieces
-            on_audio(_pcm16(np.asarray(audio.samples, dtype=np.float32)))
+            deliver_whole(np.asarray(audio.samples, dtype=np.float32), on_audio)
+
+
+def deliver_whole(samples: np.ndarray, on_audio: Callable[[bytes], None]) -> None:
+    """Hand over audio the engine returned in one piece; none at all for a reply is an error."""
+    if samples.size == 0:
+        raise RuntimeError("the speech engine returned no audio for a non-empty reply")
+    on_audio(_pcm16(samples))
+
+
+def load_espeak() -> Espeak:
+    """The pronunciation library, or `EspeakUnavailable` saying why not (R-193)."""
+    try:
+        import espeakng_loader
+    except ImportError as problem:
+        raise EspeakUnavailable(f"espeakng-loader is not installed: {problem}") from problem
+    return Espeak(espeakng_loader.get_library_path(), espeakng_loader.get_data_path())
 
 
 def _pcm16(samples: np.ndarray) -> bytes:

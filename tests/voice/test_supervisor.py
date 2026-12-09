@@ -138,3 +138,11 @@ def test_cancelling_a_wait_never_leaves_half_a_frame_behind() -> None:
 def test_request_ids_are_unique_across_calls() -> None:
     worker = fake_worker()
     assert [worker.next_request_id() for _ in range(3)] == [1, 2, 3]
+
+
+def test_a_missing_pronunciation_library_says_how_to_fix_it() -> None:
+    async def scenario() -> None:
+        with pytest.raises(WorkerUnavailable, match=r"espeak-ng.*uv sync"):
+            await fake_worker("no_espeak").start()
+
+    run(scenario)
