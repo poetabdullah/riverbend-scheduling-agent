@@ -240,4 +240,4 @@ Conversation behaviour is tested with **cassettes**: the model replies from one 
 - [docs/TESTING.md](docs/TESTING.md): layers, cassettes, what has been measured
 - [transcripts/](transcripts/): ten sample conversations
 - [ai-threads/](ai-threads/): the AI sessions used to build this
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): licences of what the voice feature uses. This repository has no licence file yet, and one dependency (espeak-ng, used for pronunciation) is GPL-3.0
+- [LICENSE](LICENSE) (GPL-3.0-or-later) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): why, and the licences of what the voice feature uses
