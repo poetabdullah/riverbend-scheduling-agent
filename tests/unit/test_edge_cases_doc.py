@@ -32,7 +32,7 @@ def test_the_catalogue_has_rows_with_unique_ids_and_known_flows() -> None:
 def test_every_row_has_six_cells_after_the_id_and_a_known_status() -> None:
     for identifier, cells in rows():
         assert len(cells) == 6, identifier  # situation, expected, where, status, test, requirement
-        assert cells[3] in {"exists", "new"}, identifier
+        assert cells[3] in {"exists", "manual", "new"}, identifier
 
 
 def test_every_row_links_to_real_requirements() -> None:
@@ -46,7 +46,7 @@ def test_every_row_links_to_real_requirements() -> None:
 def test_an_existing_row_names_a_test_file_or_recorded_scenario_that_is_there() -> None:
     for identifier, cells in rows():
         status, test = cells[3], cells[4]
-        if status != "exists":
+        if status not in {"exists", "manual"}:
             continue
         if test.startswith("eval:"):
             assert f'"{test.removeprefix("eval:")}"' in CATALOGUE, f"{identifier}: {test}"

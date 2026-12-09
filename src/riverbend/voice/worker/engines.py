@@ -16,6 +16,7 @@ from typing import Final, Protocol
 import numpy as np
 
 from riverbend.voice.turns import FRAME_SAMPLES, SAMPLE_RATE
+from riverbend.voice.worker.lexicon import guard_unknown_words, load_lexicon
 
 # Speaker 3 is `af_heart`, read from the model's own speaker table (metadata `id2speaker`).
 KOKORO_SPEAKER_ID: Final = 3
@@ -147,6 +148,7 @@ class SherpaKokoro:
         )
         model = sherpa_onnx.OfflineTtsModelConfig(kokoro=kokoro, num_threads=_THREADS)
         self._tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=model))
+        self._lexicon = load_lexicon(folder / "lexicon-us-en.txt")
 
     def synthesize(self, text: str, on_audio: Callable[[bytes], None]) -> None:
         delivered = False
@@ -157,6 +159,7 @@ class SherpaKokoro:
             on_audio(_pcm16(samples))
             return 1  # keep going
 
+        text = guard_unknown_words(text, self._lexicon.__contains__)  # nothing is skipped (R-186)
         audio = self._tts.generate(text, sid=KOKORO_SPEAKER_ID, speed=1.0, callback=piece)
         if not delivered:  # a build that returns the audio whole instead of in pieces
             on_audio(_pcm16(np.asarray(audio.samples, dtype=np.float32)))
