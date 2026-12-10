@@ -87,7 +87,9 @@ def test_main_reports_each_asset_and_the_folder(
         ["--dir", str(tmp_path)], assets=[asset_for(payload)], opener=opener_for(payload)
     )
     assert code == 0
-    assert "model: downloaded" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "model: checking, downloading if missing" in out  # said before the wait, not after
+    assert out.index("checking") < out.index("model: downloaded")
     assert (
         fetch.main(
             ["--dir", str(tmp_path)], assets=[asset_for(payload)], opener=opener_for(payload)

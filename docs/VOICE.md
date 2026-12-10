@@ -137,6 +137,7 @@ In the first call the closing line "No that's all thank you. Goodbye." was answe
 These were planned (rows in `docs/EDGE_CASES.md` are still `new`) and are not in this version. None is hidden behind a flag.
 - **Latency work.** The reply is not streamed into speech, there is no holding phrase while a tool runs, no cache warm-up on connect and no cap on reply length, so the first answer is heard only after the whole model reply is ready. The measured per-turn times are in `transcripts/voice/` and below; the 1.5 s target for "first audio" is not met.
 - **Domain rules** (follow-up needs an earlier visit, one upcoming annual physical, no same-day duplicates, date-of-birth limits, minors): not enforced by the API; the catalogue rows BK-02 to BK-38, CX-08 and CX-10 are `new`.
+- **Failure modes on the page**: a refused or missing microphone, a dropped connection and a failed synthesis have no defined, tested page behaviour beyond what the session already did (the reply text is shown and the call goes back to listening); rows CL-10, CL-13 and CL-18 are `new`. A speech-worker crash ends the call with a message and is not restarted (R-162).
 - **Spoken input**: "half past two", "the twelfth", "nineteen eighty five", a code said as "M as in Mike", a name spelled letter by letter, and nonsense recovery are not handled in the voice layer (rows SI-*, VF-03 to VF-05, IN-02, CL-08). An unparseable date phrase still falls back to the default window.
 - **Database hardening**: extra indexes with per-query plan tests, session ids hashed at rest (A-27), a 0600 database file and the 10,000-appointment benchmark were not done; Part 1's WAL, foreign keys and unique constraints stand.
 - **Claude API upgrades**: no turn-scoped system messages, no Haiku confirmation classifier, no OpenTelemetry tracing, and no Sonnet versus Haiku comparison. The model is the default, `claude-sonnet-5-5`.
@@ -147,6 +148,7 @@ These were planned (rows in `docs/EDGE_CASES.md` are still `new`) and are not in
 make voice-models        # once, roughly 800 MB (the sizes are not pinned)
 make voice               # http://localhost:8765
 make voice-bench         # the table above
+make voice-smoke         # no key, no microphone: one synthetic-audio turn through the real server and worker, ok/FAIL per step
 make voice-transcripts   # LIVE: two recorded calls into transcripts/voice (about 17 model calls, under $0.10)
 make voice-models-test   # real models, manual
 ```

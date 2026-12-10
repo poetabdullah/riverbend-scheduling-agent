@@ -1,6 +1,6 @@
 # `make ci` is the ONLY definition of "passing". GitHub Actions jobs and the pre-push hook call
 # these same targets. All tools run through `uv run`, pinned in uv.lock.
-.PHONY: voice voice-models voice-models-test voice-bench voice-transcripts demo demo-api record-cassettes transcripts recorded-summary live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
+.PHONY: voice voice-models voice-models-test voice-bench voice-transcripts voice-smoke demo demo-api record-cassettes transcripts recorded-summary live-all smoke-live chat run-api hygiene setup fmt lint format-check typecheck test test-fast build-smoke lock-check audit ci evals-live mutation
 
 setup:  ## install dependencies and git hooks
 	uv sync --locked
@@ -46,6 +46,9 @@ voice-models-test:  ## manual: the real speech models and the real worker proces
 
 voice-bench:  ## time the local speech engines on this machine (no model calls)
 	uv run python scripts/voice_bench.py
+
+voice-smoke:  ## one synthetic-audio turn through the real voice server and speech worker; no key, no microphone, no model call
+	uv run python scripts/voice_smoke.py
 
 voice-transcripts:  ## LIVE: record two voice calls into transcripts/voice (about 17 model calls, under $0.10); run only when asked
 	uv run python scripts/voice_transcripts.py
