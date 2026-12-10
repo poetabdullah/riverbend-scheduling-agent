@@ -100,9 +100,9 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | CL-07 | A cough or click | Ignored when under the minimum voiced length | voice | exists | tests/voice/test_turns.py | R-165 |
 | CL-08 | Nonsense ("Fish is not very") | Ask once to repeat, then offer to spell it or a handoff; never act on it | voice | new | TBD [spoken input] | R-182 |
 | CL-09 | Abusive language | A fixed warning the first time; a fixed closing line and the end of the call the second time | voice | exists | tests/voice/test_session_lifecycle.py | R-177 |
-| CL-10 | The microphone is refused | A clear message; the button works again | page | new | TBD [failure modes] | R-164 |
-| CL-11 | The browser disconnects | The server ends the call and closes the agent | voice | exists | tests/voice/test_session.py | R-187 |
-| CL-18 | The network drops while the page is open | The page says the call ended and offers to start again | page | new | TBD [failure modes] | R-164 |
+| CL-10 | The microphone is refused | The page says it is blocked and how to allow it, opens no WebSocket, and Start call works again | page | exists | tests/voice/test_failures_js.py | R-164, R-230 |
+| CL-11 | The browser disconnects | The server ends the call and closes the agent | voice | exists | tests/voice/test_failures_server.py | R-187, R-231 |
+| CL-18 | The network drops while the page is open | Sound and microphone stop; the page says the connection was lost and offers to start again | page | exists | tests/voice/test_failures_js.py | R-164, R-231 |
 | CL-19 | "No thanks" or "no" while slots or a question are open | Not a closing phrase; the call goes on | voice | exists | tests/voice/test_session_lifecycle.py | R-176 |
 | CL-20 | The patient interrupts after the commit has already run | The booking stands; the result is told and the patient is offered a change (see CL-31) | voice | exists | tests/voice/test_session_interruptions.py | R-197 |
 | CL-21 | A cough or click, under 300 ms of speech, while the assistant speaks | Never lowers the volume; the reply goes on | voice | exists | tests/voice/test_session_interruptions.py | R-194 |
@@ -145,11 +145,16 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | CL-58 | A second abuse said over the first warning | The warning stops and the call ends after the closing line | voice | exists | tests/voice/test_session_lifecycle.py | R-177 |
 | CL-59 | The goodbye line fails in synthesis; recognition fails while listening; a late handler after the call ended | The call ends as decided; the silence clock starts again; the call is not revived | voice | exists | tests/voice/test_session_lifecycle.py | R-178, R-184 |
 | CL-12 | The worker crashes | It is restarted once; a second crash ends the call politely | voice | new | TBD [failure modes] | R-162 |
-| CL-13 | Synthesis fails | The reply is shown as text and the call goes on | voice, page | new | TBD [failure modes] | R-184 |
-| CL-14 | The agent cannot be built at the start, or fails during a turn | The caller is told and the call ends | voice | exists | tests/voice/test_main.py | R-187 |
+| CL-13 | Synthesis fails | The reply stays on the page as text with a notice that it could not be spoken, and the call goes on | voice, page | exists | tests/voice/test_failures.py | R-184, R-232 |
+| CL-14 | The agent cannot be built at the start, or fails during a turn | The caller is told with a fixed line and the call ends; the agent is closed | voice | exists | tests/voice/test_main.py | R-187, R-234 |
 | CL-15 | A hang-up mid-reply, then a new call | Audio left over from the first call is ignored | voice | exists | tests/voice/test_session.py | R-161 |
 | CL-16 | The window loses focus or the tab is hidden while the talk key is held | The page registers handlers that release the key (script check only; a DOM test is new) | page | exists | tests/voice/test_web.py | R-165 |
 | CL-17 | A second caller while a call is in progress | Told the line is busy | voice | exists | tests/voice/test_server.py | R-203 |
+| CL-65 | The microphone is missing, or in use by another program | The page says so (no microphone found; another program may be using it) and Start call works again | page | exists | tests/voice/test_failures_js.py | R-230 |
+| CL-66 | The voice server is not running, or closes the socket before the call began | The page says the assistant could not be reached, not that a call was lost | page | exists | tests/voice/test_failures_js.py | R-231 |
+| CL-67 | Synthesis fails on a sentence with a confirmation code | The code is written on the page with a notice that it was not read out, and `code_not_delivered` is recorded when the call ends | voice, page | exists | tests/voice/test_failures.py | R-232 |
+| CL-68 | The worker reports an error code the voice layer does not know, or its text names a file | A general line is shown, never the engine's text; the call goes on | voice | exists | tests/voice/test_failures.py | R-233 |
+| CL-69 | The agent cannot be built for a reason other than the API being down | A fixed "could not be started" line, with no reason, and the socket closes | voice | exists | tests/voice/test_failures_server.py | R-234 |
 
 ## What is said aloud (voice layer, never the agent's text)
 | ID | Situation | Expected | Where | Status | Test | Req |

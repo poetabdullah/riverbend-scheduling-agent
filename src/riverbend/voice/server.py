@@ -21,7 +21,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from starlette.websockets import WebSocketState
 
-from riverbend.voice.errors import VoiceError, WorkerUnavailable
+from riverbend.voice.errors import CallSetupFailed, VoiceError, WorkerUnavailable
+from riverbend.voice.failures import SETUP_FAILED
 from riverbend.voice.session import CallAgent, VoiceSession
 from riverbend.voice.supervisor import WorkerProcess
 
@@ -125,6 +126,7 @@ def _add_page_routes(app: FastAPI) -> None:
         ("/app.css", "app.css", "text/css"),
         ("/app.js", "app.js", "text/javascript"),
         ("/playback.js", "playback.js", "text/javascript"),
+        ("/failures.js", "failures.js", "text/javascript"),
         ("/capture-worklet.js", "capture-worklet.js", "text/javascript"),
     ):
         app.add_api_route(path, handler(name, media_type), methods=["GET"])
@@ -142,6 +144,13 @@ async def _run_call(
         agent, greeting = await asyncio.to_thread(agent_factory)
     except VoiceError as problem:
         await browser.send_json({"type": "error", "code": problem.code, "message": problem.message})
+        await _close(socket)
+        return
+    except Exception as problem:  # noqa: BLE001 - told to the caller by type only, never its text
+        logger.error("the agent could not be built: %s", type(problem).__name__)
+        await browser.send_json(
+            {"type": "error", "code": CallSetupFailed.code, "message": SETUP_FAILED}
+        )
         await _close(socket)
         return
     session = VoiceSession(

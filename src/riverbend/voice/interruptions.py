@@ -120,6 +120,7 @@ class Segment:
     audio_ms: int | None = None  # known once the worker has finished synthesizing it
     played_ms: int = 0  # what the browser says has played
     cancelled: bool = False
+    failed: bool = False  # the engine could not synthesize it (R-232)
 
     @property
     def fully_played(self) -> bool:
@@ -160,6 +161,17 @@ class Playback:
     def finished(self, request: int, audio_ms: int, *, cancelled: bool) -> None:
         if segment := self._find(request):
             segment.audio_ms, segment.cancelled = audio_ms, cancelled
+
+    def fail(self, request: int) -> tuple[bool, bool]:
+        """Note that a sentence could not be synthesized. Returns (first failure of this reply,
+        the sentence carries a confirmation code): the page is told once, and a code that was not
+        spoken is never counted as heard."""
+        first = not any(s.failed for s in self.segments)
+        segment = self._find(request)
+        if segment is None:
+            return False, False
+        segment.failed = True
+        return first, segment.has_code
 
     def progress(self, request: int, played_ms: int) -> None:
         if self.frozen:

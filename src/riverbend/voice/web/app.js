@@ -1,4 +1,5 @@
 import { Playback } from "/playback.js";
+import { SETUP_FAILED, closeMessage, describeServerError, microphoneMessage } from "/failures.js";
 
 // The browser side of a call (A-34): microphone out, speech in, a log, and push to talk.
 const $ = (id) => document.getElementById(id);
@@ -16,6 +17,9 @@ let playback = null;    // plays the reply and reports how much of each sentence
 let reporter = null;    // sends playback progress while there is speech to report
 let turnCount = 0;
 let mode = "auto";
+let hungUp = false;      // the patient pressed the button
+let serverEnded = false; // the server said the call was over
+let ready = false;       // the server greeted the page: there was a call to lose
 
 function say(text) { statusLine.textContent = text; }
 function add(kind, text) {
@@ -31,6 +35,7 @@ function send(message) {
 
 async function startCall() {
   callButton.disabled = true;
+  hungUp = serverEnded = ready = false;
   say("Opening the microphone...");
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -38,44 +43,63 @@ async function startCall() {
                channelCount: 1 },
     });
   } catch (error) {
-    say("The microphone could not be opened: " + error.name);
+    stream = null;
+    say(microphoneMessage(error));  // no socket was opened, so there is nothing half-open
     callButton.disabled = false;
     return;
   }
-  context = new AudioContext();
-  await context.audioWorklet.addModule("/capture-worklet.js");
-  const source = context.createMediaStreamSource(stream);
-  const capture = new AudioWorkletNode(context, "capture");
-  source.connect(capture);
-  socket = new WebSocket(`ws://${location.host}/ws`);
-  socket.binaryType = "arraybuffer";
-  capture.port.onmessage = (event) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(event.data);
-  };
-  socket.onmessage = onServerMessage;
-  socket.onclose = endCall;
+  try {
+    context = new AudioContext();
+    await context.audioWorklet.addModule("/capture-worklet.js");
+    const source = context.createMediaStreamSource(stream);
+    const capture = new AudioWorkletNode(context, "capture");
+    source.connect(capture);
+    const connection = new WebSocket(`ws://${location.host}/ws`);
+    connection.binaryType = "arraybuffer";
+    capture.port.onmessage = (event) => {
+      if (connection.readyState === WebSocket.OPEN) connection.send(event.data);
+    };
+    connection.onmessage = onServerMessage;
+    connection.onclose = connection.onerror = () => { if (connection === socket) endCall(); };
+    socket = connection;
+  } catch {
+    release();
+    say(SETUP_FAILED);
+    callButton.disabled = false;
+    return;
+  }
   callButton.textContent = "Hang up";
   callButton.disabled = false;
   say("Connecting...");
 }
 
-function endCall() {
+// Stop what the call was using: the sound, the microphone, the audio context and the socket.
+function release() {
   if (reporter) clearInterval(reporter);
+  if (playback) playback.stop();
   reporter = playback = null;
   if (stream) stream.getTracks().forEach((track) => track.stop());
-  if (context) context.close();
+  if (context) context.close().catch(() => {});
+  const connection = socket;
   socket = context = stream = null;
+  if (connection) connection.close();
+}
+
+// The call is over, whether the patient hung up, the server ended it or the connection dropped.
+function endCall() {
+  release();
   callButton.textContent = "Start call";
   callButton.disabled = false;
   talkButton.disabled = true;
-  say("Call ended.");
+  talkButton.classList.remove("active");
+  say(closeMessage({ hungUp, serverEnded, ready }));
 }
 
 function onServerMessage(event) {
   if (event.data instanceof ArrayBuffer) { if (playback) playback.add(event.data); return; }
   const message = JSON.parse(event.data);
   switch (message.type) {
-    case "ready": startPlayback(message.sample_rate); break;
+    case "ready": ready = true; startPlayback(message.sample_rate); break;
     case "state": showState(message.state); break;
     case "transcript": add("you", message.text); break;
     case "reply": add("agent", message.text); break;
@@ -87,8 +111,16 @@ function onServerMessage(event) {
     case "metrics": showTurn(message); break;
     case "ignored": say("Listening..."); break;
     case "mode": mode = message.mode; talkButton.disabled = mode !== "ptt"; break;
-    case "error": add("error", message.message); break;
+    case "error": showError(message); break;
   }
+}
+
+// The reply text stays in the log when its audio fails; this notice follows it. The call goes on
+// unless the server says it is over (A-51).
+function showError(message) {
+  const { text, callOver } = describeServerError(message);
+  if (callOver) serverEnded = true;
+  add("error", text);
 }
 
 function startPlayback(rate) {
@@ -126,7 +158,7 @@ function showTurn(m) {
 }
 
 callButton.addEventListener("click", () => {
-  if (socket) { send({ type: "hangup" }); socket.close(); } else startCall();
+  if (socket) { hungUp = true; send({ type: "hangup" }); socket.close(); } else startCall();
 });
 document.querySelectorAll('input[name="mode"]').forEach((input) =>
   input.addEventListener("change", () => send({ type: "mode", mode: input.value })));

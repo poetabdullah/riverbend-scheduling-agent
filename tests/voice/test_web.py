@@ -93,7 +93,7 @@ def test_push_to_talk_is_released_when_the_window_loses_focus() -> None:
 
 
 @needs_node
-@pytest.mark.parametrize("script", ["app.js", "capture-worklet.js"])
+@pytest.mark.parametrize("script", ["app.js", "capture-worklet.js", "failures.js"])
 def test_the_scripts_are_valid_javascript(script: str) -> None:
     assert NODE is not None
     flag = ["--input-type=module"] if script == "app.js" else []
@@ -132,3 +132,10 @@ def test_the_page_obeys_the_servers_duck_unduck_and_stop_and_reports_playback_pr
     assert 'type: "progress"' in script
     assert "playback.stop()" in script
     assert 'import { Playback } from "/playback.js"' in script
+
+
+def test_every_script_the_page_imports_is_served_by_the_voice_server() -> None:
+    served = (WEB.parent / "server.py").read_text(encoding="utf-8")
+    for name in re.findall(r'from "/([\w.-]+\.js)"', read("app.js")):
+        assert f'"/{name}"' in served, name
+        assert (WEB / name).is_file(), name

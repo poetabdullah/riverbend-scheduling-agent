@@ -55,6 +55,7 @@ def test_the_page_and_its_scripts_are_served_with_a_strict_content_security_poli
         ("/app.js", "text/javascript"),
         ("/app.css", "text/css"),
         ("/playback.js", "text/javascript"),
+        ("/failures.js", "text/javascript"),
         ("/capture-worklet.js", "text/javascript"),
     ):
         response = client.get(path)

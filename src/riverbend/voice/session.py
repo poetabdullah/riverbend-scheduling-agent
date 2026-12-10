@@ -36,6 +36,7 @@ from riverbend.agent.events import (
 )
 from riverbend.domain.affirmation import is_explicit_affirmation
 from riverbend.voice import protocol as p
+from riverbend.voice.failures import AGENT_FAILED, worker_error_notice
 from riverbend.voice.interruptions import (
     OFFER_CHANGE,
     OFFER_CODE_AGAIN,
@@ -447,7 +448,7 @@ class VoiceSession:
                 reply = await asyncio.shield(self._handling)
             except Exception as problem:  # noqa: BLE001 - reported to the caller, logged by type
                 logger.error("the agent failed on a spoken turn: %s", type(problem).__name__)
-                await self.end("Something went wrong on our side. Please call again.")
+                await self.end(AGENT_FAILED)
                 return
             if not self._superseded:
                 break
@@ -563,19 +564,40 @@ class VoiceSession:
         await self._say(text, ReplyKind.GOODBYE)
 
     async def _on_worker_error(self, message: p.WorkerError) -> None:
-        await self._browser.send_json(
-            {"type": "error", "code": message.code, "message": message.message}
-        )
+        """A worker error is shown with a fixed line, never the engine's own text (R-233)."""
+        logger.warning("the speech worker reported %s", message.code)
+        if message.code == "tts_failed":
+            await self._on_synthesis_failed(message.id)
+            return
+        await self._notice(worker_error_notice(message.code), message.code)
         if message.code == "stt_failed":
             await self._restore_volume()
             if self.state is CallState.LISTENING:
                 self._arm_silence()  # nothing was heard: the clock was stopped for nothing
-        if message.code == "tts_failed" and message.id is not None:
-            self._pending.discard(message.id)
-            if not self._pending and self._hang_up_after_playback:
-                await self.end()  # the goodbye was decided; the page shows its text
-            elif not self._pending:
-                await self._listen_again()
+
+    async def _notice(self, text: str, code: str) -> None:
+        await self._browser.send_json({"type": "error", "code": code, "message": text})
+
+    async def _on_synthesis_failed(self, request: int | None) -> None:
+        """A sentence could not be spoken: the page shows the text and the call goes on (R-184).
+        An agent reply is already on the page; a line the voice layer made is sent now. A code
+        that was not spoken is never counted as heard (R-232)."""
+        if request is None or request not in self._pending:
+            return  # stale: the reply was cancelled or the call has ended
+        self._pending.discard(request)
+        first, has_code = self._playback.fail(request)
+        if has_code:
+            self._undelivered_code = self._playback.code_text()
+        if first:
+            if not self._reply_from_agent:
+                await self._browser.send_json({"type": "reply", "text": self._last_spoken})
+            await self._notice(worker_error_notice("tts_failed", has_code=has_code), "tts_failed")
+        if self._pending:
+            return
+        if self._hang_up_after_playback:
+            await self.end()  # the goodbye was decided; the page shows its text
+        else:
+            await self._listen_again()
 
     async def _listen_again(self) -> None:
         if self.state is CallState.ENDED:  # a late handler must not revive a call that has ended
@@ -614,7 +636,7 @@ class VoiceSession:
                 await self._reprompt()
         except Exception as problem:  # noqa: BLE001 - a lost clock would leave the call open for ever
             logger.error("the silence clock failed: %s", type(problem).__name__)
-            await self.end("Something went wrong on our side. Please call again.")
+            await self.end(AGENT_FAILED)
 
     async def _reprompt(self) -> None:
         """Ask if the patient is there. With a read-back waiting the read-back is asked again

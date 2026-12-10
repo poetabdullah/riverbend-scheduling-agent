@@ -128,5 +128,6 @@ def test_an_unreachable_api_fails_the_call_setup_with_a_message_not_a_crash(
     down = httpx.Client(base_url="http://api.invalid", transport=httpx.MockTransport(refuse))
     monkeypatch.setattr(voice_main, "http_client", lambda url: down)
     monkeypatch.setattr(voice_main, "anthropic_model", lambda name, environ: ScriptedModel([]))
-    with pytest.raises(CallSetupFailed, match="scheduling system is not available"):
+    with pytest.raises(CallSetupFailed, match="scheduling system is not available") as refused:
         voice_main.agent_factory("http://api.invalid", None, 10)()
+    assert "no route" not in refused.value.message  # the transport's own words stay inside
