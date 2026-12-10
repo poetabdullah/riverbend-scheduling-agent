@@ -11,6 +11,9 @@ import anthropic
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
 MAX_REPLY_TOKENS = 600
+# Models known to accept the thinking and effort options. Any other model (Haiku rejects them with
+# a 400) is sent neither, so RIVERBEND_MODEL can name any model.
+THINKING_MODELS = ("claude-sonnet-5-5",)
 
 
 @dataclass(frozen=True)
@@ -142,9 +145,10 @@ class AnthropicModel:
             "messages": list(messages),
             # No sampling parameters: this model family rejects non-default values. Speed and
             # consistency come from strict schemas, low effort and no extended thinking.
-            "thinking": {"type": "between_tools"},
-            "output_config": {"effort": "low"},
         }
+        if self._model.startswith(THINKING_MODELS):
+            request["thinking"] = {"type": "between_tools"}
+            request["output_config"] = {"effort": "low"}
         if not allow_tools:
             request["tool_choice"] = {"type": "none"}
         try:

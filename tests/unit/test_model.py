@@ -74,6 +74,17 @@ def test_the_request_has_no_sampling_parameters_and_the_cache_breakpoints() -> N
     assert result.usage == Usage(120, 15, 100, 0)
 
 
+@pytest.mark.parametrize("name", ["claude-haiku-5-5", "claude-opus-5-5", "some-future-model"])
+def test_a_model_not_known_to_accept_thinking_and_effort_is_sent_neither(name: str) -> None:
+    fake = FakeMessages(reply([SimpleNamespace(type="text", text="ok")]))
+    model = AnthropicModel(SimpleNamespace(messages=fake), name)  # type: ignore[arg-type]  # a fake client
+    model.complete(system="s", tools=TOOLS, messages=[], allow_tools=True)
+    request = fake.requests[0]
+    assert not {"thinking", "output_config"} & set(request)  # Haiku answers these with a 400
+    assert request["model"] == name
+    assert request["tools"][-1]["cache_control"] == {"type": "ephemeral"}  # caching is unchanged
+
+
 def test_tools_can_be_switched_off_for_the_final_answer() -> None:
     fake = FakeMessages(reply([SimpleNamespace(type="text", text="done")]))
     model_with(fake).complete(system="s", tools=TOOLS, messages=[], allow_tools=False)
