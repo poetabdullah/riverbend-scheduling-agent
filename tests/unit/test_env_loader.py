@@ -12,6 +12,8 @@ from riverbend.config import EnvReport, describe_credentials, has_credentials, l
 from riverbend.evals import __main__ as evals_cli
 
 SECRET = "sk-ant-test-0123456789abcdef"  # pragma: allowlist secret - a fake test value
+# Parametrized cases get explicit ids: a default id would print the value into the committed
+# test-results/junit.xml, and the secrets scan then flags it or not depending on test order (R-76).
 
 
 def write_env(directory: Path, text: str) -> Path:
@@ -41,6 +43,7 @@ def test_a_key_in_the_file_is_loaded_into_the_environment(tmp_path: Path) -> Non
         f'ANTHROPIC_API_KEY="{SECRET}"',
         f"ANTHROPIC_API_KEY='{SECRET}'",
     ],
+    ids=["export-prefix", "double-quoted", "single-quoted"],
 )
 def test_common_dotenv_spellings_work(tmp_path: Path, line: str) -> None:
     environ: dict[str, str] = {}
@@ -144,6 +147,14 @@ def test_the_credential_shape_is_described_without_its_value(tmp_path: Path) -> 
         (f'"{SECRET}"', "a quote character"),
         (f"{SECRET}\u2019", "non-ASCII characters"),
         ("not-a-real-key", "does NOT start with sk-ant-"),
+    ],
+    ids=[
+        "leading-space",
+        "trailing-carriage-return",
+        "space-inside",
+        "quoted",
+        "non-ascii-suffix",
+        "wrong-prefix",
     ],
 )
 def test_stray_characters_in_a_credential_are_named(value: str, expected: str) -> None:

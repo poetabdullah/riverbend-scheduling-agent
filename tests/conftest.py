@@ -1,6 +1,7 @@
 """Suite-wide guards: layers by directory, offline by default, no real clock, no live model."""
 
 import os
+import re
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -26,6 +27,9 @@ LAYERS = {
     "voice": "voice",
 }
 SOCKET_LAYERS = {"smoke"}  # everything else is offline; `live` tests enable sockets too
+# junit.xml is one line, and detect-secrets drops a keyword hit when an `_id` appears earlier in
+# that line, so a test id holding a key flags or passes by the (random) order of the tests.
+CREDENTIAL_SHAPE = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -38,6 +42,11 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     live_enabled = os.environ.get("RIVERBEND_LIVE") == "1"
     models_enabled = os.environ.get("RIVERBEND_VOICE_MODELS_TEST") == "1"
     for item in items:
+        if CREDENTIAL_SHAPE.search(item.nodeid):
+            raise pytest.UsageError(
+                f"{item.nodeid}: a test id must not contain a credential-shaped value; give the "
+                "parametrize cases `ids=` (the id lands in test-results/junit.xml, R-76)"
+            )
         relative = Path(str(item.fspath)).relative_to(TESTS_DIR)
         layer = LAYERS.get(relative.parts[0]) if len(relative.parts) > 1 else None
         if layer is None:
