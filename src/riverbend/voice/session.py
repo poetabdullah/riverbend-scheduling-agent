@@ -12,7 +12,9 @@ depends on what was playing (A-43, `interruptions.py`):
 - an emergency message is never cut and is said again if talked over (R-198);
 - an interrupted goodbye cancels the hang-up (R-199);
 - speech while thinking cancels the turn and merges the two utterances, unless a commit is already
-  running, which completes whole (R-197).
+  running, which completes whole (R-197);
+- if the speech worker dies, it is started once more, the patient is told once, and whatever was in
+  flight is dropped or asked again; a second loss ends the call (A-46, R-206 to R-209).
 """
 
 from __future__ import annotations
@@ -31,11 +33,15 @@ from riverbend.agent.events import (
     CODE_NOT_DELIVERED,
     READ_BACK_DROPPED,
     SILENCE_REPROMPTED,
+    TURN_FORGOTTEN_ON_RESTART,
     TURN_MERGED,
     UTTERANCE_TOO_LONG,
+    VOICE_WORKER_GAVE_UP,
+    VOICE_WORKER_RESTARTED,
 )
 from riverbend.domain.affirmation import is_explicit_affirmation
 from riverbend.voice import protocol as p
+from riverbend.voice.errors import WorkerUnavailable
 from riverbend.voice.interruptions import (
     OFFER_CHANGE,
     OFFER_CODE_AGAIN,
@@ -53,12 +59,15 @@ from riverbend.voice.interruptions import (
 from riverbend.voice.lifecycle import (
     ABUSE_CLOSING,
     ABUSE_WARNING,
+    ASK_AGAIN,
     GOODBYE,
     HANG_UP_AFTER_SECONDS,
     REPROMPT,
     REPROMPT_AFTER_SECONDS,
     SILENCE_GOODBYE,
     TOO_LONG,
+    WORKER_GAVE_UP,
+    WORKER_RESTARTED,
     Utterance,
     classify,
 )
@@ -72,6 +81,7 @@ if TYPE_CHECKING:
     from riverbend.agent.state import Pending
 
 MAX_MIC_CHUNK_BYTES = 64 * 1024
+MAX_WORKER_RESTARTS = 1  # per call: a second loss ends it, there is no third try (R-207)
 ECHO_TAIL_SECONDS = 2.0  # a transcript this soon after a reply that matches it is the reply's echo
 logger = logging.getLogger(__name__)
 
@@ -158,6 +168,11 @@ class VoiceSession:
         self._abuse_count = 0
         self._reprompted = False  # asked once if the patient is still there
         self._silence_task: asyncio.Task[None] | None = None
+        # the speech worker dying and being started again (A-46)
+        self._restarts = 0
+        self._worker_up = asyncio.Event()  # cleared while a new worker loads its models
+        self._worker_up.set()
+        self._lost_while_thinking = False
 
     # -- browser side --------------------------------------------------------------------------
     async def start(self) -> None:
@@ -173,18 +188,20 @@ class VoiceSession:
         the assistant (R-167)."""
         if self.state is CallState.ENDED or len(pcm) > MAX_MIC_CHUNK_BYTES:
             return
-        await self._worker.send(p.Audio(), pcm)
+        await self._send(p.Audio(), pcm)
 
     async def on_control(self, message: dict[str, Any]) -> None:
+        if not self._worker_up.is_set() and message.get("type") != "progress":
+            return  # a new worker is loading: only what the page heard is still of use
         match message:
             case {"type": "mode", "mode": "auto" | "ptt" as mode} if (
                 self.state is CallState.LISTENING
             ):
                 self._mode = mode
-                await self._worker.send(p.SetMode(mode=mode))
+                await self._send(p.SetMode(mode=mode))
                 await self._browser.send_json({"type": "mode", "mode": mode})
             case {"type": "ptt", "state": "down" | "up" as key} if self._mode == "ptt":
-                await self._worker.send(p.Ptt(state=key))
+                await self._send(p.Ptt(state=key))
             case {"type": "playback_done"} if (
                 self.state is CallState.SPEAKING and not self._pending
             ):
@@ -194,9 +211,14 @@ class VoiceSession:
 
     # -- worker side ---------------------------------------------------------------------------
     async def pump(self) -> None:
-        """Handle worker messages until the worker is gone (raises WorkerUnavailable)."""
+        """Handle worker messages until the call ends. A worker that is lost is started again
+        once; the call ends itself if that fails or it happens a second time (R-162)."""
         while self.state is not CallState.ENDED:
-            message, payload = await self._worker.receive()
+            try:
+                message, payload = await self._worker.receive()
+            except WorkerUnavailable as problem:
+                await self._on_worker_lost(problem)
+                continue
             await self._on_worker(message, payload)
 
     def _on_progress(self, segments: list[Any]) -> None:
@@ -338,7 +360,7 @@ class VoiceSession:
         self._talked_over = False
         if stop:
             await self._browser.send_json({"type": "stop"})
-            await self._worker.send(p.Cancel())
+            await self._send(p.Cancel())
             self._pending.clear()  # whatever the worker still sends for these is stale
         self._ducked = False
         self._awaiting_duck_report = False
@@ -438,6 +460,7 @@ class VoiceSession:
     async def _respond(self, text: str) -> None:
         started = self._clock()
         offer = ""
+        self._lost_while_thinking = False
         while True:
             checkpoint, commits = self._agent.checkpoint(), self._agent.commits_made
             # The thread cannot be interrupted, so a hang-up must not cancel the wait on it: `end`
@@ -461,6 +484,15 @@ class VoiceSession:
             self._agent.rollback(checkpoint)  # nothing was committed: forget the cancelled turn
             self._agent.note(TURN_MERGED)
             text = f"{text} {extra}"
+        await self._worker_up.wait()  # a new worker is loading: nothing can be said until it is up
+        if self._lost_while_thinking:
+            self._lost_while_thinking = False
+            if self._agent.commits_made == commits:  # nothing was committed: forget the turn (A-46)
+                self._agent.rollback(checkpoint)
+                self._agent.note(TURN_FORGOTTEN_ON_RESTART)
+                await self._say_after_restart()
+                return
+            reply = f"{WORKER_RESTARTED} {reply}"  # a commit ran: its result must still be told
         self._turn["agent_ms"] = round((self._clock() - started) * 1000)
         reply += offer
         kind = classify_reply(
@@ -512,7 +544,9 @@ class VoiceSession:
         await self._restore_volume()  # a reply never starts quietly because the last was ducked
         await self._browser.send_json({"type": "state", "state": "speaking"})
         for request, piece in pieces:
-            await self._worker.send(p.Synthesize(id=request, text=piece))
+            if request not in self._pending:  # cancelled, or the worker was lost, meanwhile
+                break
+            await self._send(p.Synthesize(id=request, text=piece))
 
     async def _on_synth_done(self, message: p.SynthDone) -> None:
         self._pending.discard(message.id)
@@ -625,6 +659,85 @@ class VoiceSession:
             return
         self._agent.restate(pending)
         await self._say(REPEAT_READ_BACK + pending.read_back, ReplyKind.READ_BACK)
+
+    # -- the speech worker dying (A-46, R-162, R-206 to R-209) ---------------------------------
+    async def _send(self, message: p.Message, payload: bytes = b"") -> None:
+        """Send to the worker. A worker that is gone or reloading is not an error here: `pump`
+        learns of it from `receive` and recovers, and what was sent to it is dropped."""
+        if not self._worker_up.is_set():
+            return
+        try:
+            await self._worker.send(message, payload)
+        except WorkerUnavailable:
+            return
+
+    async def _on_worker_lost(self, problem: WorkerUnavailable) -> None:
+        """The worker is gone. Once per call, start it again, tell the patient and drop what was
+        in flight; the second time, or if it will not start, end the call with a fixed line."""
+        if self.state is CallState.ENDED:
+            return
+        logger.error("the speech worker was lost during a call: %s", problem.code)
+        if self._hang_up_after_playback:  # the call was ending: there is nothing to restart for
+            await self.end()
+            return
+        if self._restarts >= MAX_WORKER_RESTARTS:
+            await self._give_up()
+            return
+        self._restarts += 1
+        self._worker_up.clear()
+        self._lost_while_thinking = self.state is CallState.THINKING
+        self._disarm_silence()
+        self._pending.clear()  # what was being said went with the worker; ids are never reused
+        self._first_audio = {}
+        self._ducked = self._awaiting_duck_report = self._talked_over = False
+        self._agent.note(VOICE_WORKER_RESTARTED)
+        await self._browser.send_json({"type": "stop"})  # the page drops what it had queued
+        await self._browser.send_json(
+            {"type": "error", "code": "worker_restarted", "message": WORKER_RESTARTED}
+        )
+        try:
+            await self._worker.restart()
+            if self._mode == "ptt":  # the new worker starts in automatic mode
+                await self._worker.send(p.SetMode(mode=self._mode))
+        except WorkerUnavailable as failed:
+            logger.error("the speech worker could not be restarted: %s", failed.code)
+            await self._give_up()
+            return
+        self._worker_up.set()
+        if self.state is not CallState.THINKING:  # when thinking, `_respond` speaks once it is done
+            await self._say_after_restart()
+
+    async def _give_up(self) -> None:
+        """There is no voice left to say it, so the closing line is shown, and the call ends."""
+        self._agent.note(VOICE_WORKER_GAVE_UP)
+        await self.end(WORKER_GAVE_UP)
+
+    async def _say_after_restart(self) -> None:
+        """Say what the patient is owed, in this order: an emergency message cut off, a read-back
+        asked again (never a stale yes), a confirmation code not heard in full, or, for anything
+        else, a request to say it again. Every line starts with the one fixed apology (A-46)."""
+        speaking = self.state is CallState.SPEAKING
+        playback, kind = self._playback, self._kind
+        if speaking and self._reply_from_agent:  # the history keeps what was heard (R-200)
+            self._agent.trim_last_reply(playback.heard_text())
+        self._held_text, self._superseded, self._offered_code_again = "", [], False
+        self._turn = {}
+        if speaking and kind is ReplyKind.SAFETY:  # an emergency message is never cut (R-198)
+            line = f"{WORKER_RESTARTED} {REPEAT_SAFETY}{self._last_spoken}"
+            await self._say(line, ReplyKind.SAFETY, repeat=True)
+            return
+        if speaking and kind is ReplyKind.CODE and not playback.code_heard():
+            self._undelivered_code = playback.code_text()
+        pending = self._agent.interrupt()
+        if pending is not None:  # whatever they say next is not an answer to a read-back unheard
+            self._agent.restate(pending)
+            line = f"{WORKER_RESTARTED} {REPEAT_READ_BACK}{pending.read_back}"
+            await self._say(line, ReplyKind.READ_BACK)
+        elif self._undelivered_code:
+            line = f"{WORKER_RESTARTED} {REPEAT_CODE}{self._undelivered_code}"
+            await self._say(line, ReplyKind.CODE)
+        else:
+            await self._say(f"{WORKER_RESTARTED} {ASK_AGAIN}", ReplyKind.PLAIN)
 
     # -- lifecycle -----------------------------------------------------------------------------
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:

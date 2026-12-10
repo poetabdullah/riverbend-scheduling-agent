@@ -30,6 +30,11 @@ class SpyWorker(WorkerProcess):
     def microphone_chunks(self) -> int:
         return sum(isinstance(message, p.Audio) for message, _ in self.sent)
 
+    def kill_process(self) -> None:
+        """Kill the worker process from outside, as a crash would."""
+        assert self._process is not None
+        self._process.kill()
+
 
 def fake_worker(
     mode: str = "ok",
@@ -38,13 +43,18 @@ def fake_worker(
     startup_timeout: float = 20.0,
     stop_grace: float = 5.0,
     word_ms: int = 10,
+    state: Path | None = None,
+    crashes: int = 1,
 ) -> SpyWorker:
     env = {
         "PATH": os.environ.get("PATH", ""),
         "FAKE_MODE": mode,
         "FAKE_STT": json.dumps(stt or []),
         "FAKE_WORD_MS": str(word_ms),
+        "FAKE_CRASHES": str(crashes),
     }
+    if state is not None:
+        env["FAKE_STATE"] = str(state)
     return SpyWorker(
         [sys.executable, str(FAKE_WORKER)],
         env,

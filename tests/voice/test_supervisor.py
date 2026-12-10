@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -144,5 +145,74 @@ def test_a_missing_pronunciation_library_says_how_to_fix_it() -> None:
     async def scenario() -> None:
         with pytest.raises(WorkerUnavailable, match=r"espeak-ng.*uv sync"):
             await fake_worker("no_espeak").start()
+
+    run(scenario)
+
+
+def test_a_crashed_worker_is_started_again_and_request_ids_go_on_from_where_they_were() -> None:
+    async def scenario() -> None:
+        worker = fake_worker("crash_on_synth")
+        try:
+            await worker.start()
+            first = worker.next_request_id()
+            await worker.send(p.Synthesize(id=first, text="hello"))
+            with pytest.raises(WorkerUnavailable, match="exit code 7"):
+                await worker.receive()
+            assert not worker.alive
+            ready = await worker.restart()
+            assert (worker.alive, worker.ready) == (True, ready)
+            assert worker.next_request_id() == first + 1  # never reused, so no stale reply fits
+            await worker.send(p.Reset())  # the new process takes input again
+        finally:
+            await worker.stop()
+
+    run(scenario)
+
+
+def test_a_restart_gives_the_new_worker_a_fresh_inbox() -> None:
+    async def scenario() -> None:
+        worker = fake_worker("crash_on_synth")
+        try:
+            await worker.start()
+            await worker.send(p.Synthesize(id=1, text="hello"))
+            with pytest.raises(WorkerUnavailable):
+                await worker.receive()  # the failure stays queued for any later caller
+            await worker.restart()
+            await worker.send(p.Synthesize(id=2, text="hello again"))
+            with pytest.raises(
+                WorkerUnavailable, match="exit code 7"
+            ):  # its own death, not the old
+                await worker.receive()
+        finally:
+            await worker.stop()
+
+    run(scenario)
+
+
+def test_a_restart_that_cannot_start_raises_and_leaves_no_worker(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        worker = fake_worker("restart_missing", state=tmp_path / "launches")
+        try:
+            await worker.start()
+            with pytest.raises(WorkerUnavailable, match="make voice-models"):
+                await worker.restart()
+            assert not worker.alive
+            with pytest.raises(WorkerUnavailable, match="make voice-models"):
+                await worker.send(p.Reset())
+        finally:
+            await worker.stop()
+
+    run(scenario)
+
+
+def test_a_start_that_is_cancelled_while_the_models_load_leaves_no_process_behind() -> None:
+    async def scenario() -> None:
+        worker = fake_worker("silent", startup_timeout=60.0, stop_grace=0.2)
+        starting = asyncio.create_task(worker.start())
+        await asyncio.sleep(0.5)  # the process is up and never answers hello
+        starting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await starting
+        assert not worker.alive
 
     run(scenario)

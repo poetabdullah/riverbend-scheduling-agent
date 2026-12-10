@@ -4,8 +4,10 @@ The server owns one worker, shared by successive calls. A background reader take
 the worker's output into a queue, so a caller that is cancelled while waiting (a hang-up) can never
 leave half a frame behind. A failure to start, a silent worker, a worker that exits, a refused
 version, or a broken pipe all surface as `WorkerUnavailable` with a message the caller can be
-told; the server never carries on as if the worker were there. Restarting once after a crash is a
-later change (R-162).
+told; the server never carries on as if the worker were there. `restart` stops what is left of the
+worker and starts a new one: the session does it once per call after a crash (R-162, R-206), the
+server does it before a call if the worker is down. The request-id counter is never reset, so an id
+is never used twice in the life of this object, whatever process it was sent to.
 """
 
 from __future__ import annotations
@@ -51,6 +53,18 @@ class WorkerProcess:
         earlier call can never be mistaken for a reply to the current one."""
         return next(self._ids)
 
+    @property
+    def alive(self) -> bool:
+        """The process is running and has not failed."""
+        process = self._process
+        return process is not None and self._failure is None and process.returncode is None
+
+    async def restart(self) -> p.Ready:
+        """Stop whatever is left of the worker and start a new one (models reload, which takes
+        as long as the first start). Raises `WorkerUnavailable` if the new one cannot start."""
+        await self.stop()
+        return await self.start()
+
     async def start(self) -> p.Ready:
         """Spawn the worker and wait for its `ready` (model loading takes several seconds)."""
         self._failure = None
@@ -76,6 +90,9 @@ class WorkerProcess:
             raise WorkerUnavailable("The speech worker did not become ready in time.") from problem
         except WorkerUnavailable:
             await self.stop()
+            raise
+        except asyncio.CancelledError:  # a hang-up while the models load: leave no process behind
+            await asyncio.shield(self.stop())
             raise
         self.ready = ready
         return ready

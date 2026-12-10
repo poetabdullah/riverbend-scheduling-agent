@@ -32,6 +32,11 @@ UTTERANCE_TOO_LONG = "utterance_too_long"  # an utterance cut at the limit: aske
 READ_BACK_DROPPED = (
     "read_back_dropped"  # a voice-only line changed the subject: no yes carries over
 )
+VOICE_WORKER_RESTARTED = "voice_worker_restarted"  # the speech worker died mid-call; started again
+VOICE_WORKER_GAVE_UP = "voice_worker_gave_up"  # a second loss, or no restart: the call was ended
+TURN_FORGOTTEN_ON_RESTART = (
+    "turn_forgotten_on_restart"  # the worker restarted mid-turn: asked again
+)
 
 
 def initials(name: str) -> str:

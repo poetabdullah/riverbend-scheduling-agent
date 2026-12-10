@@ -144,12 +144,17 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | CL-57 | The patient speaks over the reprompt, or over the silence goodbye | The reply stops, their words are handled, a goodbye in progress is cancelled and the reprompt is cleared | voice | exists | tests/voice/test_session_lifecycle.py | R-178, R-199 |
 | CL-58 | A second abuse said over the first warning | The warning stops and the call ends after the closing line | voice | exists | tests/voice/test_session_lifecycle.py | R-177 |
 | CL-59 | The goodbye line fails in synthesis; recognition fails while listening; a late handler after the call ended | The call ends as decided; the silence clock starts again; the call is not revived | voice | exists | tests/voice/test_session_lifecycle.py | R-178, R-184 |
-| CL-12 | The worker crashes | It is restarted once; a second crash ends the call politely | voice | new | TBD [failure modes] | R-162 |
+| CL-12 | The worker crashes | It is restarted once; a second crash ends the call politely | voice | exists | tests/voice/test_session_restart.py | R-162, R-206, R-207 |
 | CL-13 | Synthesis fails | The reply is shown as text and the call goes on | voice, page | new | TBD [failure modes] | R-184 |
 | CL-14 | The agent cannot be built at the start, or fails during a turn | The caller is told and the call ends | voice | exists | tests/voice/test_main.py | R-187 |
 | CL-15 | A hang-up mid-reply, then a new call | Audio left over from the first call is ignored | voice | exists | tests/voice/test_session.py | R-161 |
 | CL-16 | The window loses focus or the tab is hidden while the talk key is held | The page registers handlers that release the key (script check only; a DOM test is new) | page | exists | tests/voice/test_web.py | R-165 |
 | CL-17 | A second caller while a call is in progress | Told the line is busy | voice | exists | tests/voice/test_server.py | R-203 |
+| CL-60 | The worker dies while the assistant is saying a read-back, a confirmation code or an emergency message | Told once; the read-back is asked again and needs a fresh yes, the code and the emergency message are said again, and the history keeps only what was heard | voice, agent | exists | tests/voice/test_session_restart.py | R-208, R-195, R-196, R-198 |
+| CL-61 | The worker dies while the patient is speaking, or while listening with a read-back waiting | What they were saying is dropped and they are asked to say it again; a waiting read-back is asked again, never answered by a stale yes; the call goes on with the same agent and the silence clock starts after the apology | voice | exists | tests/voice/test_session_restart.py | R-206, R-208 |
+| CL-62 | The worker dies while the agent is thinking | The turn is rolled back and the patient asked again, unless a change was committed, whose result is told after the apology | voice, agent | exists | tests/voice/test_session_restart.py | R-208, R-197 |
+| CL-63 | A second loss in the same call, a restart that fails, then the next call | The call ends with a fixed line shown on the page and the agent is closed, with no third try; the next call has its own restart and a dead worker is started again for it | voice | exists | tests/voice/test_session_restart.py | R-207 |
+| CL-64 | Microphone audio or a page control arrives while the new worker loads; the worker dies during a goodbye; request ids after a restart | The audio and controls (except playback progress) are dropped; the goodbye call just ends; ids are never reused | voice | exists | tests/voice/test_session_restart.py | R-209, R-206 |
 
 ## What is said aloud (voice layer, never the agent's text)
 | ID | Situation | Expected | Where | Status | Test | Req |

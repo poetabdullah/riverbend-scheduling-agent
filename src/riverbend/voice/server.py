@@ -138,6 +138,15 @@ async def _run_call(
     max_utterance_ms: int,
 ) -> None:
     browser = _SocketBrowser(socket)
+    if not worker.alive:  # it died after the last call ended it: one attempt to bring it back
+        try:
+            await worker.restart()
+        except WorkerUnavailable as problem:
+            await browser.send_json(
+                {"type": "error", "code": problem.code, "message": problem.message}
+            )
+            await _close(socket)
+            return
     try:
         agent, greeting = await asyncio.to_thread(agent_factory)
     except VoiceError as problem:
@@ -159,8 +168,6 @@ async def _run_call(
             group.create_task(session.pump())
             group.create_task(_receive(socket, session))
             group.create_task(_until_ended(session))
-    except* WorkerUnavailable as problem:
-        await session.end(problem.exceptions[0].args[0])
     except* WebSocketDisconnect, CallEnded:
         pass
     finally:

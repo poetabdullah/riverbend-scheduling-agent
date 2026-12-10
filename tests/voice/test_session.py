@@ -8,10 +8,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-import pytest
-
 from riverbend.voice import protocol as p
-from riverbend.voice.errors import WorkerUnavailable
+from riverbend.voice.lifecycle import WORKER_GAVE_UP
 from riverbend.voice.session import CallState, VoiceSession
 from tests.voice.conftest import FakeBrowser, SpyWorker, eventually, fake_worker, run
 from tests.voice.fakes import silence_frame, speech_frame
@@ -277,19 +275,24 @@ def test_a_failed_synthesis_is_shown_and_the_call_goes_back_to_listening() -> No
     assert call.browser.of_type("error")[0]["code"] == "tts_failed"
 
 
-def test_a_worker_that_dies_during_the_call_surfaces_from_the_pump() -> None:
+def test_a_worker_that_keeps_dying_ends_the_call_politely_and_the_pump_returns() -> None:
+    """One restart per call (R-162): the second death ends the call; see test_session_restart."""
+
     async def go() -> None:
         worker = fake_worker("crash_on_synth")
         browser = FakeBrowser()
+        agent = StubAgent()
         session = VoiceSession(
-            worker, browser, StubAgent(), "Hello.", silence_ms=200, clock=time.perf_counter
+            worker, browser, agent, "Hello.", silence_ms=200, clock=time.perf_counter
         )
         try:
             await worker.start()
             pump = asyncio.create_task(session.pump())
             await session.start()
-            with pytest.raises(WorkerUnavailable, match="exit code 7"):
-                await asyncio.wait_for(pump, 15)
+            await asyncio.wait_for(pump, 30)  # it returns, it does not raise
+            assert session.state is CallState.ENDED
+            assert browser.of_type("error")[-1]["message"] == WORKER_GAVE_UP
+            assert agent.closed
         finally:
             await worker.stop()
 

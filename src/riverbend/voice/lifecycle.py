@@ -30,7 +30,19 @@ SILENCE_GOODBYE: Final = (
 TOO_LONG: Final = (
     "That was a lot for me to take in at once. Could you say it again, a little more briefly?"
 )
-FIXED_LINES: Final = (GOODBYE, ABUSE_WARNING, ABUSE_CLOSING, REPROMPT, SILENCE_GOODBYE, TOO_LONG)
+# The speech worker died during the call (A-46, R-206, R-207). The first is said once when the
+# worker is back, with "ask again" when the patient's words were lost; the last is only shown, as
+# there is no voice left to say it.
+WORKER_RESTARTED: Final = "Sorry, I had a brief problem with my voice."
+ASK_AGAIN: Final = "Please tell me again what you need."
+WORKER_GAVE_UP: Final = (
+    "I'm sorry, my voice has stopped working again, so I have to end this call. "
+    "Please call back in a moment. Goodbye."
+)
+FIXED_LINES: Final = (
+    GOODBYE, ABUSE_WARNING, ABUSE_CLOSING, REPROMPT, SILENCE_GOODBYE, TOO_LONG,
+    WORKER_RESTARTED, ASK_AGAIN, WORKER_GAVE_UP,
+)  # fmt: skip
 
 REPROMPT_AFTER_SECONDS: Final = 8.0
 HANG_UP_AFTER_SECONDS: Final = 20.0  # after the reprompt has played

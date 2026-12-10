@@ -4,7 +4,10 @@ Run as a subprocess by the supervisor, session and server tests. Behaviour by en
 FAKE_STT (JSON list of transcripts), FAKE_WORD_MS (how long each spoken word lasts),
 FAKE_MODE = ok | silent (never answers hello) | refuse
 (answers with an error) | ready_old | big_prefix | unknown_type (each answers hello with a
-broken reply) | missing (exits 3 like missing models) | crash_on_synth (exits 7).
+broken reply) | missing (exits 3 like missing models) | crash_on_synth (exits 7) | crash_first |
+restart_missing. The last two count launches in the file FAKE_STATE: crash_first makes the first
+FAKE_CRASHES processes die on their first synthesis and later ones work; restart_missing makes
+every process after the first exit 3, as if the models had gone.
 """
 
 from __future__ import annotations
@@ -41,6 +44,14 @@ def main() -> int:
     if mode == "silent":
         time.sleep(60)
         return 0
+    launch = 0
+    if mode in ("crash_first", "restart_missing"):
+        state = Path(os.environ["FAKE_STATE"])
+        state.write_text(state.read_text() + "x" if state.exists() else "x")
+        launch = len(state.read_text())
+    if mode == "restart_missing" and launch > 1:
+        print("speech models not found", file=sys.stderr)
+        return 3
     if mode in ("ready_old", "big_prefix", "unknown_type"):
         p.read_body(sys.stdin.buffer)
         if mode == "ready_old":
@@ -60,7 +71,10 @@ def main() -> int:
         out.flush()
         return 2
     word_bytes = int(os.environ.get("FAKE_WORD_MS", "10")) * 48  # 24 kHz, 16-bit: 48 bytes per ms
-    tts = CrashingTts(word_bytes) if mode == "crash_on_synth" else FakeTts(word_bytes)
+    crashes = mode == "crash_on_synth" or (
+        mode == "crash_first" and launch <= int(os.environ.get("FAKE_CRASHES", "1"))
+    )
+    tts = CrashingTts(word_bytes) if crashes else FakeTts(word_bytes)
     loop = WorkerLoop(
         sys.stdin.buffer,
         out,

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,6 +14,7 @@ from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
 from riverbend.voice.errors import CallSetupFailed
+from riverbend.voice.lifecycle import WORKER_GAVE_UP
 from riverbend.voice.server import create_voice_app, origin_allowed
 from riverbend.voice.session import CallAgent
 from tests.voice.conftest import fake_worker
@@ -21,6 +24,10 @@ from tests.voice.stubs import StubAgent
 BASE = "http://localhost:8765"
 # The test client always sends `Host: testserver`; a browser sends the host it connected to.
 ORIGIN = {"origin": BASE, "host": "localhost:8765"}
+
+
+def build_agent() -> tuple[CallAgent, str]:
+    return StubAgent(), "Hello there."
 
 
 def build(mode: str = "ok", stt: list[str] | None = None) -> TestClient:
@@ -130,13 +137,65 @@ def test_garbage_from_the_browser_is_ignored_and_the_call_goes_on(client: TestCl
         socket.send_text(json.dumps({"type": "hangup"}))
 
 
-def test_a_worker_that_dies_mid_call_tells_the_caller_and_ends_the_call() -> None:
+def test_a_worker_that_dies_mid_call_is_restarted_once_then_the_call_ends_politely() -> None:
     with (
         build("crash_on_synth") as crashing,
         crashing.websocket_connect("/ws", headers=ORIGIN) as socket,
     ):
-        error = read_until(socket, "error")
-        assert "speech worker stopped" in error["message"]
+        assert read_until(socket, "error")["code"] == "worker_restarted"  # told once
+        ended = read_until(socket, "error")  # it dies again: no third try
+        assert (ended["code"], ended["message"]) == ("ended", WORKER_GAVE_UP)
+        assert socket.receive()["type"] == "websocket.close"
+
+
+def test_a_worker_that_dies_once_mid_call_is_restarted_and_the_call_goes_on(tmp_path: Path) -> None:
+    worker = fake_worker("crash_first", ["book a visit"], state=tmp_path / "launches")
+    app = create_voice_app(worker, build_agent, silence_ms=200, max_utterance_ms=30_000)
+    with (
+        TestClient(app, base_url=BASE) as client,
+        client.websocket_connect("/ws", headers=ORIGIN) as socket,
+    ):
+        assert read_until(socket, "error")["code"] == "worker_restarted"
+        read_until(socket, "reply_done")  # the apology, spoken by the new worker
+        socket.send_text(json.dumps({"type": "playback_done"}))
+        for _ in range(6):
+            socket.send_bytes(speech_frame())
+        for _ in range(9):
+            socket.send_bytes(silence_frame())
+        assert read_until(socket, "reply")["text"] == "Booked. Anything else?"
+        socket.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_a_worker_left_dead_by_a_call_is_started_again_for_the_next_one(tmp_path: Path) -> None:
+    worker = fake_worker("crash_first", state=tmp_path / "launches", crashes=2)
+    app = create_voice_app(worker, build_agent, silence_ms=200, max_utterance_ms=30_000)
+    with TestClient(app, base_url=BASE) as client:
+        with client.websocket_connect("/ws", headers=ORIGIN) as first:
+            while read_until(first, "error")["code"] != "ended":
+                pass
+        assert not worker.alive
+        with client.websocket_connect("/ws", headers=ORIGIN) as second:
+            assert read_until(second, "ready")["sample_rate"] == 24000
+            read_until(second, "reply_done")  # the third process works
+            second.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_a_worker_that_cannot_be_started_for_a_call_says_why_and_closes(tmp_path: Path) -> None:
+    worker = fake_worker("restart_missing", state=tmp_path / "launches")
+    app = create_voice_app(worker, build_agent, silence_ms=200, max_utterance_ms=30_000)
+    with TestClient(app, base_url=BASE) as client:
+        worker.kill_process()
+        deadline = time.monotonic() + 10
+        while worker.alive and time.monotonic() < deadline:  # the server's reader sees it end
+            time.sleep(0.02)
+        assert not worker.alive
+        with client.websocket_connect("/ws", headers=ORIGIN) as socket:
+            error = read_until(socket, "error")
+            assert (error["code"], "make voice-models" in error["message"]) == (
+                "worker_unavailable",
+                True,
+            )
+            assert socket.receive()["type"] == "websocket.close"
 
 
 def build_with(agent: StubAgent, stt: list[str]) -> TestClient:
