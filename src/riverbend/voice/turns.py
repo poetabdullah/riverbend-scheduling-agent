@@ -19,12 +19,17 @@ BYTES_PER_SAMPLE: Final = 2
 _TRAILING_SILENCE_KEPT_MS: Final = 200
 
 
+# How sure Silero must be that a frame is speech. Stricter than its 0.5 so that room noise and the
+# assistant's own voice, quieter than the patient's, are less often taken for a turn.
+DEFAULT_VAD_THRESHOLD = 0.65
+
+
 @dataclass(frozen=True)
 class TurnConfig:
     silence_ms: int = 700
-    min_utterance_ms: int = 300
+    min_utterance_ms: int = 500
     max_utterance_ms: int = 30_000
-    barge_in_ms: int = 300  # speech this long counts as speech, not a cough (A-43)
+    barge_in_ms: int = 700  # speech this long counts as speech, not a cough or a click (A-43)
     pre_roll_ms: int = 320
 
     def __post_init__(self) -> None:

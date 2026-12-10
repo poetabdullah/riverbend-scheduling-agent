@@ -113,7 +113,9 @@ def test_a_closing_phrase_said_over_the_assistants_reply_stops_it_and_ends_the_c
         assert call.session.ended.is_set()
         assert call.agent.heard == ["tell me more"]
 
-    scenario_call(steps, stt=["tell me more", "bye"], agent=StubAgent(LONG), word_ms=WORD_MS)
+    scenario_call(
+        steps, stt=["tell me more", "okay bye bye now"], agent=StubAgent(LONG), word_ms=WORD_MS
+    )
 
 
 def test_the_agent_saying_goodbye_never_ends_the_call_by_itself() -> None:
@@ -146,7 +148,7 @@ def test_abuse_gets_a_warning_the_first_time_and_ends_the_call_the_second() -> N
         assert call.agent.heard == []  # the model never saw either
         assert call.agent.events == ["abuse_warned", "call_ended_for_abuse"]
 
-    scenario_call(steps, stt=["you stupid bot", "shut up"], word_ms=WORD_MS)
+    scenario_call(steps, stt=["you stupid bot", "shut up you bot"], word_ms=WORD_MS)
 
 
 def test_abuse_is_counted_across_turns_not_only_back_to_back() -> None:
@@ -400,7 +402,7 @@ def test_a_second_abuse_said_over_the_first_warning_stops_it_and_ends_the_call()
         assert call.session.ended.is_set()
         assert call.agent.events == ["abuse_warned", "call_ended_for_abuse"]
 
-    scenario_call(steps, stt=["you stupid bot", "shut up"], word_ms=WORD_MS)
+    scenario_call(steps, stt=["you stupid bot", "shut up you bot"], word_ms=WORD_MS)
 
 
 def test_the_reprompt_asks_a_waiting_read_back_again_so_a_yes_cannot_commit_the_wrong_thing() -> (
@@ -518,7 +520,7 @@ def test_a_closing_phrase_held_while_the_code_is_offered_again_ends_the_call_aft
 
     scenario_call(
         steps,
-        stt=["book it", "bye", "yes please"],
+        stt=["book it", "okay bye bye now", "yes please"],
         agent=StubAgent(reply_with(CODE_REPLY)),
         word_ms=WORD_MS,
     )

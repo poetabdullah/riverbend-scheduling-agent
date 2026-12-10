@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from riverbend.voice import protocol as p
+from riverbend.voice.config import VoiceSettings
 from riverbend.voice.errors import EXIT_ESPEAK_UNAVAILABLE, EXIT_MODELS_MISSING
 from riverbend.voice.turns import TurnConfig
 from riverbend.voice.worker import __main__ as worker_main
@@ -84,7 +85,9 @@ def test_what_the_worker_looks_for_is_what_the_download_script_installs() -> Non
 
 
 def test_the_turn_defaults_are_the_documented_ones() -> None:
-    assert (TurnConfig().silence_ms, TurnConfig().min_utterance_ms) == (700, 300)
+    defaults = TurnConfig()
+    assert (defaults.silence_ms, defaults.min_utterance_ms, defaults.barge_in_ms) == (700, 500, 700)
+    assert VoiceSettings.from_env({}).vad_threshold == 0.65  # stricter than Silero's own 0.5
 
 
 def test_an_unloadable_pronunciation_library_exits_with_its_own_code_and_says_so(

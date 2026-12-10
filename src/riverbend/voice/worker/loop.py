@@ -229,6 +229,7 @@ class WorkerLoop:
                 text=text,
                 audio_ms=heard.audio_ms,
                 stt_ms=time_ms(started, self._clock()),
+                confidence=round(self._stt.confidence, 3),
             )
         )
 

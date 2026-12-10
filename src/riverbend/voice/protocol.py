@@ -99,6 +99,7 @@ class Transcript(_Message):
     text: str
     audio_ms: int
     stt_ms: int
+    confidence: float = 1.0  # the probability of the least certain word piece (1.0 = unknown)
 
 
 class TurnDiscarded(_Message):

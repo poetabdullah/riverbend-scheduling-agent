@@ -30,7 +30,13 @@ SILENCE_GOODBYE: Final = (
 TOO_LONG: Final = (
     "That was a lot for me to take in at once. Could you say it again, a little more briefly?"
 )
-FIXED_LINES: Final = (GOODBYE, ABUSE_WARNING, ABUSE_CLOSING, REPROMPT, SILENCE_GOODBYE, TOO_LONG)
+UNCLEAR: Final = "Sorry, could you say that again?"
+UNCLEAR_BELOW: Final = (
+    0.5  # a transcript whose least certain word piece is below this is not trusted
+)
+FIXED_LINES: Final = (
+    GOODBYE, ABUSE_WARNING, ABUSE_CLOSING, REPROMPT, SILENCE_GOODBYE, TOO_LONG, UNCLEAR,
+)  # fmt: skip
 
 REPROMPT_AFTER_SECONDS: Final = 8.0
 HANG_UP_AFTER_SECONDS: Final = 20.0  # after the reprompt has played

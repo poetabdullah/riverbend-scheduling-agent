@@ -27,7 +27,8 @@ Engines = Callable[[ModelPaths], tuple[Vad, Stt, Tts]]
 
 
 def sherpa_engines(paths: ModelPaths) -> tuple[Vad, Stt, Tts]:
-    return SherpaVad(paths), SherpaParakeet(paths), SherpaKokoro(paths)
+    threshold = VoiceSettings.from_env(os.environ).vad_threshold  # VOICE_* reach the worker
+    return SherpaVad(paths, threshold), SherpaParakeet(paths), SherpaKokoro(paths)
 
 
 def serve(

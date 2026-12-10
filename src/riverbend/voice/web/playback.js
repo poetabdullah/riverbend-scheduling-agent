@@ -5,6 +5,12 @@
 const DUCKED_GAIN = 0.15;
 const START_DELAY = 0.02; // seconds: a little lead so the first piece is not clipped
 
+// A timing the server did not measure (an interrupted turn has no first answer audio) is a dash,
+// never the word "undefined".
+export function formatMs(value) {
+  return Number.isFinite(value) ? `${value} ms` : "\u2014";
+}
+
 export class Playback {
   constructor(context, sampleRate, onDrained) {
     this.context = context;

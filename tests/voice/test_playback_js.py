@@ -133,3 +133,16 @@ def test_playback_is_done_only_when_the_reply_is_complete_and_its_audio_has_ende
 
 def test_audio_before_a_segment_is_named_is_ignored(seen: dict[str, object]) -> None:
     assert seen["orphan"] == 0
+
+
+def test_a_timing_that_was_not_measured_is_shown_as_a_dash_not_undefined() -> None:
+    assert NODE is not None
+    script = (
+        f'import {{ formatMs }} from "file://{PLAYBACK}";'
+        "console.log(JSON.stringify([formatMs(1500), formatMs(0), formatMs(undefined),"
+        " formatMs(null), formatMs(NaN)]));"
+    )
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script], capture_output=True, text=True, check=True
+    )
+    assert json.loads(result.stdout) == ["1500 ms", "0 ms", "\u2014", "\u2014", "\u2014"]
