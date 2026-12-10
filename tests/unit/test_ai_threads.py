@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-THREADS = sorted((ROOT / "ai-threads").glob("part-1*.md"))
+THREADS = sorted((ROOT / "ai-threads").glob("part-*.md"))
 LOCAL_TERMS = ROOT / ".local" / "forbidden-terms.txt"
 MAX_BYTES = 50 * 1024 * 1024  # split a file rather than commit one larger than this
 
