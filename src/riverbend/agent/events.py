@@ -23,6 +23,15 @@ REPLY_INTERRUPTED = "reply_interrupted"  # the patient talked over a reply (voic
 READ_BACK_REPEATED = "read_back_repeated"  # an interrupted read-back was said again
 CODE_NOT_DELIVERED = "code_not_delivered"  # a confirmation code the patient never heard in full
 TURN_MERGED = "turn_merged"  # speech while thinking: two utterances became one turn
+CALL_CLOSED_BY_PATIENT = "call_closed_by_patient"  # a closing phrase ended the call (voice)
+ABUSE_WARNED = "abuse_warned"  # the first abusive turn of a call (voice)
+CALL_ENDED_FOR_ABUSE = "call_ended_for_abuse"  # the second one (voice)
+SILENCE_REPROMPTED = "silence_reprompted"  # nothing heard for a while: asked if they are there
+CALL_ENDED_FOR_SILENCE = "call_ended_for_silence"  # and still nothing: the call was ended
+UTTERANCE_TOO_LONG = "utterance_too_long"  # an utterance cut at the limit: asked to say it again
+READ_BACK_DROPPED = (
+    "read_back_dropped"  # a voice-only line changed the subject: no yes carries over
+)
 
 
 def initials(name: str) -> str:

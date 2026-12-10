@@ -42,6 +42,12 @@ REPEAT_CODE: Final = "Here is your confirmation code again. "
 OFFER_CHANGE: Final = " If you want to change that, just tell me."
 REPEAT_SAFETY: Final = "Let me say that again. "
 
+# Every line the voice layer says itself after an interruption; the pronunciation checks read them.
+FIXED_LINES: Final = tuple(
+    line.strip()
+    for line in (REPEAT_READ_BACK, OFFER_CODE_AGAIN, REPEAT_CODE, OFFER_CHANGE, REPEAT_SAFETY)
+)
+
 CURLY_APOSTROPHE: Final = chr(0x2019)
 _NON_WORD = re.compile(r"[^a-z0-9' ]+")
 _ASKS_FOR_REPEAT = re.compile(r"\b(repeat|again|say that|what was|pardon|sorry)\b")

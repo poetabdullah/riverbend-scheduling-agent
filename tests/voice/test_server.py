@@ -27,7 +27,7 @@ def build(mode: str = "ok", stt: list[str] | None = None) -> TestClient:
     def factory() -> tuple[CallAgent, str]:
         return StubAgent(), "Hello there."
 
-    app = create_voice_app(fake_worker(mode, stt), factory, silence_ms=200)
+    app = create_voice_app(fake_worker(mode, stt), factory, silence_ms=200, max_utterance_ms=30_000)
     return TestClient(app, base_url=BASE)
 
 
@@ -144,7 +144,8 @@ def build_with(agent: StubAgent, stt: list[str]) -> TestClient:
         return agent, "Hello there."
 
     return TestClient(
-        create_voice_app(fake_worker("ok", stt), factory, silence_ms=200), base_url=BASE
+        create_voice_app(fake_worker("ok", stt), factory, silence_ms=200, max_utterance_ms=30_000),
+        base_url=BASE,
     )
 
 
@@ -175,7 +176,7 @@ def test_a_call_that_cannot_be_set_up_says_why_and_closes() -> None:
     def factory() -> tuple[CallAgent, str]:
         raise CallSetupFailed("The scheduling system is not available: no route")
 
-    app = create_voice_app(fake_worker(), factory, silence_ms=200)
+    app = create_voice_app(fake_worker(), factory, silence_ms=200, max_utterance_ms=30_000)
     with (
         TestClient(app, base_url=BASE) as client,
         client.websocket_connect("/ws", headers=ORIGIN) as socket,

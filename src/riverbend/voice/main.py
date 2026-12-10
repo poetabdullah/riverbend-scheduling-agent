@@ -95,7 +95,12 @@ def main(
         [sys.executable, "-m", "riverbend.voice.worker"], worker_environment(os.environ)
     )
     factory = agent_factory(args.api_url, args.model, ttl)
-    app = create_voice_app(worker, factory, silence_ms=settings.turns.silence_ms)
+    app = create_voice_app(
+        worker,
+        factory,
+        silence_ms=settings.turns.silence_ms,
+        max_utterance_ms=settings.turns.max_utterance_ms,
+    )
     print(f"Voice assistant: open http://localhost:{port} in Chrome, Edge or Firefox.")
     serve(app, host=HOST, port=port, log_level="warning", ws_max_size=MAX_WEBSOCKET_BYTES)
     return 0

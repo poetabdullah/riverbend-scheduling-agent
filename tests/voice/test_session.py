@@ -15,7 +15,7 @@ from riverbend.voice.errors import WorkerUnavailable
 from riverbend.voice.session import CallState, VoiceSession
 from tests.voice.conftest import FakeBrowser, SpyWorker, eventually, fake_worker, run
 from tests.voice.fakes import silence_frame, speech_frame
-from tests.voice.stubs import StubAgent
+from tests.voice.stubs import FakeSleep, StubAgent
 
 
 class Call:
@@ -27,11 +27,20 @@ class Call:
         agent: StubAgent,
         greeting: str,
         clock: Callable[[], float] = time.perf_counter,
+        max_utterance_ms: int = 30_000,
     ) -> None:
         self.worker, self.agent = worker, agent
+        self.sleep = FakeSleep()
         self.browser = FakeBrowser()
         self.session = VoiceSession(
-            worker, self.browser, agent, greeting, silence_ms=200, clock=clock
+            worker,
+            self.browser,
+            agent,
+            greeting,
+            silence_ms=200,
+            clock=clock,
+            max_utterance_ms=max_utterance_ms,
+            sleep=self.sleep,
         )
         self.pump: asyncio.Task[None] | None = None
 
@@ -79,9 +88,16 @@ def scenario_call(
     greeting: str = "Hello there.",
     word_ms: int = 10,
     clock: Callable[[], float] = time.perf_counter,
+    max_utterance_ms: int = 30_000,
 ) -> Call:
     async def go() -> Call:
-        call = Call(fake_worker(mode, stt, word_ms=word_ms), agent or StubAgent(), greeting, clock)
+        call = Call(
+            fake_worker(mode, stt, word_ms=word_ms),
+            agent or StubAgent(),
+            greeting,
+            clock,
+            max_utterance_ms,
+        )
         try:
             await call.open()
             await steps(call)

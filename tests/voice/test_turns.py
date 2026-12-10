@@ -179,3 +179,18 @@ def test_the_confirmation_length_is_configurable_and_push_to_talk_never_confirms
 def test_a_confirmation_length_below_one_is_refused() -> None:
     with pytest.raises(ValueError, match="threshold"):
         TurnConfig(barge_in_ms=0)
+
+
+def test_a_cut_utterance_is_reported_as_long_as_the_limit_so_the_session_can_tell_it_was_cut() -> (
+    None
+):
+    """The session decides "cut at the limit" from `audio_ms >= max_utterance_ms` (R-179)."""
+    automatic = TurnDetector(CONFIG)
+    ended = [e for e in run(automatic, "s" * 100) if isinstance(e, TurnEnded)]
+    assert len(ended) == 1
+    assert ended[0].audio_ms >= CONFIG.max_utterance_ms
+    held = TurnDetector(CONFIG)
+    held.set_mode("ptt")
+    held.press()
+    ended = [e for e in run(held, "." * 100) if isinstance(e, TurnEnded)]
+    assert ended[0].audio_ms >= CONFIG.max_utterance_ms
