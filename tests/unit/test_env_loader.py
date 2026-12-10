@@ -12,6 +12,10 @@ from riverbend.config import EnvReport, describe_credentials, has_credentials, l
 from riverbend.evals import __main__ as evals_cli
 
 SECRET = "sk-ant-test-0123456789abcdef"  # pragma: allowlist secret - a fake test value
+# The same fake with a test-name suffix, as the junit test ids once printed it. It is quoted in
+# ai-threads/part-1-session-1.md, and tests/unit/test_ai_threads.py accepts a key-shaped string
+# there only if some tracked file names it as a fake; this is that file.
+KNOWN_FAKE_FROM_OLD_TEST_IDS = "sk-ant-test-0123456789abcdef-leading"  # pragma: allowlist secret
 # Parametrized cases get explicit ids: a default id would print the value into the committed
 # test-results/junit.xml, and the secrets scan then flags it or not depending on test order (R-76).
 
