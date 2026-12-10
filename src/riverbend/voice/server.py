@@ -66,7 +66,11 @@ def origin_allowed(origin: str | None, host: str | None) -> bool:
 
 
 def create_voice_app(
-    worker: WorkerProcess, agent_factory: AgentFactory, *, silence_ms: int
+    worker: WorkerProcess,
+    agent_factory: AgentFactory,
+    *,
+    silence_ms: int,
+    max_utterance_ms: int,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -100,7 +104,7 @@ def create_voice_app(
             await socket.close()
             return
         async with one_call:
-            await _run_call(socket, worker, agent_factory, silence_ms)
+            await _run_call(socket, worker, agent_factory, silence_ms, max_utterance_ms)
 
     return app
 
@@ -127,7 +131,11 @@ def _add_page_routes(app: FastAPI) -> None:
 
 
 async def _run_call(
-    socket: WebSocket, worker: WorkerProcess, agent_factory: AgentFactory, silence_ms: int
+    socket: WebSocket,
+    worker: WorkerProcess,
+    agent_factory: AgentFactory,
+    silence_ms: int,
+    max_utterance_ms: int,
 ) -> None:
     browser = _SocketBrowser(socket)
     try:
@@ -137,7 +145,13 @@ async def _run_call(
         await _close(socket)
         return
     session = VoiceSession(
-        worker, browser, agent, greeting, silence_ms=silence_ms, clock=time.perf_counter
+        worker,
+        browser,
+        agent,
+        greeting,
+        silence_ms=silence_ms,
+        clock=time.perf_counter,
+        max_utterance_ms=max_utterance_ms,
     )
     try:
         await session.start()

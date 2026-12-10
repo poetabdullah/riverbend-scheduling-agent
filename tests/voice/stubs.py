@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -83,3 +84,36 @@ class StubAgent:
 
     def note(self, event: str, **fields: Any) -> None:
         self.events.append(event)
+
+
+class FakeSleep:
+    """The session's `sleep`: it waits until the test fires it, so no test waits in real time."""
+
+    def __init__(self) -> None:
+        self.requested: list[tuple[float, asyncio.Future[None]]] = []
+
+    async def __call__(self, seconds: float) -> None:
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self.requested.append((seconds, future))
+        await future
+
+    @property
+    def waiting(self) -> list[float]:
+        """The delays still being waited for (a cancelled wait is no longer waiting)."""
+        return [seconds for seconds, future in self.requested if not future.done()]
+
+    def fire(self) -> None:
+        """Let the oldest wait that is still pending finish, as if its time had come."""
+        for _seconds, future in self.requested:
+            if not future.done():
+                future.set_result(None)
+                return
+        raise AssertionError("nothing is waiting")
+
+    async def until_waiting(self, *delays: float) -> None:
+        """Yield to the loop until exactly these delays are being waited for."""
+        for _ in range(2000):
+            if self.waiting == list(delays):
+                return
+            await asyncio.sleep(0)
+        raise AssertionError(f"waiting for {self.waiting}, expected {list(delays)}")

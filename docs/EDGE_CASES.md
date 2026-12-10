@@ -92,23 +92,23 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | ID | Situation | Expected | Where | Status | Test | Req |
 |---|---|---|---|---|---|---|
 | CL-01 | The patient speaks over a reply for at least 300 ms and what they say is a real interruption | The server tells the page to lower the volume at 300 ms, then to stop once the words are known to be a real interruption; the worker is told to cancel; audio for the cancelled requests is ignored; the agent's history keeps only the sentences the patient heard (that the page obeys the messages is checked by reading `app.js` and by the Node tests of `playback.js`, not by running the whole page) | page, voice | exists | tests/voice/test_session_interruptions.py | R-180 |
-| CL-02 | Only a closing phrase ("bye", "goodbye", "that's all", "I'm done", "hang up", "drop the call") with nothing pending | One fixed goodbye, then the server ends the call after it plays | voice | new | TBD [call lifecycle] | R-176 |
-| CL-03 | A closing phrase with a read-back pending | Counts as a no; the call goes on | voice | new | TBD [call lifecycle] | R-176 |
-| CL-04 | The agent's own text says goodbye | The call does not end by itself | voice | new | TBD [call lifecycle] | R-176 |
-| CL-05 | 8 s of silence; then 20 s more | A reprompt; a polite goodbye and the end of the call | voice | new | TBD [call lifecycle] | R-178 |
-| CL-06 | A monologue past 30 s | The turn is cut and the patient is asked to repeat briefly | voice | new | TBD [call lifecycle] | R-179 |
+| CL-02 | Only a closing phrase ("bye", "goodbye", "that's all", "I'm done", "hang up", "drop the call") with nothing pending | One fixed goodbye, then the server ends the call after it plays | voice | exists | tests/voice/test_session_lifecycle.py | R-176 |
+| CL-03 | A closing phrase with a read-back pending | The agent gets what was said and the confirmation gate decides; a "yes, thanks, bye" is never turned into a no; the call goes on | voice | exists | tests/voice/test_session_lifecycle.py | R-176 |
+| CL-04 | The agent's own text says goodbye | The call does not end by itself | voice | exists | tests/voice/test_session_lifecycle.py | R-176 |
+| CL-05 | 8 s of silence; then 20 s more | A reprompt; a polite goodbye and the end of the call | voice | exists | tests/voice/test_session_lifecycle.py | R-178 |
+| CL-06 | A monologue past 30 s | The turn is cut and the patient is asked to repeat briefly | voice | exists | tests/voice/test_session_lifecycle.py | R-179 |
 | CL-07 | A cough or click | Ignored when under the minimum voiced length | voice | exists | tests/voice/test_turns.py | R-165 |
 | CL-08 | Nonsense ("Fish is not very") | Ask once to repeat, then offer to spell it or a handoff; never act on it | voice | new | TBD [spoken input] | R-182 |
-| CL-09 | Abusive language | A fixed warning the first time; a fixed closing line and the end of the call the second time | voice | new | TBD [call lifecycle] | R-177 |
+| CL-09 | Abusive language | A fixed warning the first time; a fixed closing line and the end of the call the second time | voice | exists | tests/voice/test_session_lifecycle.py | R-177 |
 | CL-10 | The microphone is refused | A clear message; the button works again | page | new | TBD [failure modes] | R-164 |
 | CL-11 | The browser disconnects | The server ends the call and closes the agent | voice | exists | tests/voice/test_session.py | R-187 |
 | CL-18 | The network drops while the page is open | The page says the call ended and offers to start again | page | new | TBD [failure modes] | R-164 |
-| CL-19 | "No thanks" or "no" while slots or a question are open | Not a closing phrase; the call goes on | voice | new | TBD [call lifecycle] | R-176 |
+| CL-19 | "No thanks" or "no" while slots or a question are open | Not a closing phrase; the call goes on | voice | exists | tests/voice/test_session_lifecycle.py | R-176 |
 | CL-20 | The patient interrupts after the commit has already run | The booking stands; the result is told and the patient is offered a change (see CL-31) | voice | exists | tests/voice/test_session_interruptions.py | R-197 |
 | CL-21 | A cough or click, under 300 ms of speech, while the assistant speaks | Never lowers the volume; the reply goes on | voice | exists | tests/voice/test_session_interruptions.py | R-194 |
 | CL-22 | The assistant's own voice picked up by the microphone | The transcript matches the assistant's own words, so it counts as a false interruption and the reply resumes (the browser's echo cancellation is the first defence) | voice | exists | tests/voice/test_session_interruptions.py | R-194 |
 | CL-23 | A yes spoken right after an interruption | Cannot commit the dropped read-back | agent | exists | tests/agent/test_agent_guarantees.py | R-143 |
-| CL-24 | Abuse in an utterance that also holds an emergency or a closing phrase | The emergency answer wins, then the rest | voice | new | TBD [call lifecycle] | R-183, R-177 |
+| CL-24 | Abuse in an utterance that also holds an emergency or a closing phrase | The emergency answer wins; the closing phrase or abuse in the same utterance is not acted on, and no abuse is counted | voice | exists | tests/voice/test_session_lifecycle.py | R-183, R-177 |
 | CL-25 | A backchannel ("mm-hmm", "okay", "yeah", "right") while the assistant speaks | The volume dips, then returns to full; the words are not sent to the agent; the reply goes on | voice, page | exists | tests/voice/test_session_interruptions.py | R-194 |
 | CL-26 | Noise the voice detector took for speech (an empty or garbled transcript) | The volume returns to full; nothing is sent to the agent | voice | exists | tests/voice/test_session_interruptions.py | R-194 |
 | CL-27 | A read-back interrupted before its details were all spoken | The pending action is dropped, a later yes does not commit it, the assistant repeats the read-back and needs a fresh yes | voice, agent | exists | tests/voice/test_session_interruptions.py | R-195 |
@@ -129,6 +129,21 @@ One table per flow: a situation, what must happen, where it is enforced, and the
 | CL-42 | The talk key held over a reply | The volume is lowered, and the words decide as in automatic mode | voice, page | exists | tests/voice/test_session_interruptions.py | R-194 |
 | CL-43 | A transcript that is the tail of the reply that just ended | Ignored as an echo | voice | exists | tests/voice/test_session_interruptions.py | R-194 |
 | CL-44 | A web page from another site tries to open the call's WebSocket | Refused: the server answers only to its own host and listens on 127.0.0.1 only | voice | exists | tests/voice/test_server.py | R-202 |
+| CL-45 | A closing phrase with a small word before or after it ("okay, bye", "thanks, that's all", "bye now") | Treated as the closing phrase alone | voice | exists | tests/voice/test_lifecycle.py | R-176 |
+| CL-46 | A closing word inside a longer request ("I'm done with Monday, what about Tuesday", "by the way, bye is not in my plan") | Not a closing phrase; the agent answers | voice | exists | tests/voice/test_lifecycle.py | R-176 |
+| CL-47 | Words that look like abuse but are not: a patient calling themselves an idiot, "my insurance is useless", a patient named Dick, words that contain a rude word (class, assistant, Scunthorpe) | Not abuse; the agent answers | voice | exists | tests/voice/test_lifecycle.py | R-177 |
+| CL-48 | Abuse twice in one call, however many turns apart | The warning the first time, the closing line and the end of the call the second time | voice | exists | tests/voice/test_session_lifecycle.py | R-177 |
+| CL-49 | The patient begins to speak, coughs, or says nothing the recogniser can use, while the silence clock runs | Speaking stops the clock; an ignored utterance starts it again from zero; a real turn clears the reprompt | voice | exists | tests/voice/test_session_lifecycle.py | R-178 |
+| CL-50 | 8 s of silence, a reprompt, then speech, then silence again | A second reprompt after 8 s, not a goodbye after 20 s | voice | exists | tests/voice/test_session_lifecycle.py | R-178 |
+| CL-51 | The assistant is thinking or speaking for longer than 8 s | The silence clock does not run; it starts only when the assistant is listening | voice | exists | tests/voice/test_session_lifecycle.py | R-178 |
+| CL-52 | A closing phrase said over the assistant's reply | The reply stops, one goodbye plays, and the call ends | voice | exists | tests/voice/test_session_lifecycle.py | R-176, R-180 |
+| CL-53 | Every fixed line of the lifecycle (goodbye, warning, reprompt, request to repeat briefly) | Spoken with no digit and no word the engine skips | voice | exists | tests/voice/test_lifecycle.py | R-176, R-186 |
+| CL-54 | The patient says a goodbye or abuse while the agent is still thinking | The turn is answered as it stands, then the goodbye or the warning is decided, with no model call for it | voice | exists | tests/voice/test_session_lifecycle.py | R-176, R-177 |
+| CL-55 | A voice-only line (reprompt, abuse warning, request to be brief) while a read-back waits | The read-back is asked again (reprompt) or dropped (the others), so a later yes never commits it | voice, agent | exists | tests/voice/test_session_lifecycle.py | R-178, R-177, R-179 |
+| CL-56 | An emergency in an utterance cut at the limit | Not dropped: the agent's safety check answers it | voice | exists | tests/voice/test_session_lifecycle.py | R-179, R-183 |
+| CL-57 | The patient speaks over the reprompt, or over the silence goodbye | The reply stops, their words are handled, a goodbye in progress is cancelled and the reprompt is cleared | voice | exists | tests/voice/test_session_lifecycle.py | R-178, R-199 |
+| CL-58 | A second abuse said over the first warning | The warning stops and the call ends after the closing line | voice | exists | tests/voice/test_session_lifecycle.py | R-177 |
+| CL-59 | The goodbye line fails in synthesis; recognition fails while listening; a late handler after the call ended | The call ends as decided; the silence clock starts again; the call is not revived | voice | exists | tests/voice/test_session_lifecycle.py | R-178, R-184 |
 | CL-12 | The worker crashes | It is restarted once; a second crash ends the call politely | voice | new | TBD [failure modes] | R-162 |
 | CL-13 | Synthesis fails | The reply is shown as text and the call goes on | voice, page | new | TBD [failure modes] | R-184 |
 | CL-14 | The agent cannot be built at the start, or fails during a turn | The caller is told and the call ends | voice | exists | tests/voice/test_main.py | R-187 |

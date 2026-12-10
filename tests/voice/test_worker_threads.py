@@ -24,6 +24,7 @@ class LiveWorker:
 
     def __init__(self, tts: FakeTts, stt: FakeStt) -> None:
         self.exited_with: list[int] = []
+        self.exited = threading.Event()  # set by the worker's exit hook, after the error is sent
         to_worker_r, self._to_worker_w = os.pipe()
         from_worker_r, from_worker_w = os.pipe()
         self._source = os.fdopen(to_worker_r, "rb")
@@ -34,12 +35,16 @@ class LiveWorker:
         self.exit_code: int | None = None
         loop = WorkerLoop(
             self._source, self._sink, vad=FakeVad(), stt=stt, tts=tts, turns=TURNS,
-            clock=time.perf_counter, exit_process=self.exited_with.append,
+            clock=time.perf_counter, exit_process=self._record_exit,
         )  # fmt: skip
         self._thread = threading.Thread(target=self._run, args=(loop,), daemon=True)
         self._thread.start()
         self.send(p.Hello(version=p.PROTOCOL_VERSION))
         self.wait_for(lambda m: isinstance(m, p.Ready))
+
+    def _record_exit(self, code: int) -> None:
+        self.exited_with.append(code)
+        self.exited.set()
 
     def _run(self, loop: WorkerLoop) -> None:
         self.exit_code = loop.run()
@@ -191,6 +196,7 @@ def test_an_unexpected_engine_failure_ends_the_worker_so_the_call_is_not_left_wa
         assert isinstance(failure, p.WorkerError)
         assert failure.code == "thread_failed"
         assert failure.message == "KeyError"  # the type only: no text that could hold patient data
+        assert worker.exited.wait(WAIT)  # the hook runs after the error is sent, so wait for it
         assert worker.exited_with == [3]
     finally:
         worker.close()

@@ -138,7 +138,7 @@ def test_a_whole_call_over_the_websocket_with_the_real_worker_and_a_stub_agent()
     def build() -> tuple[CallAgent, str]:
         return agent, "Hello, this is the scheduling assistant."
 
-    app = create_voice_app(worker, build, silence_ms=500)
+    app = create_voice_app(worker, build, silence_ms=500, max_utterance_ms=30_000)
     headers = {"origin": "http://localhost:8765", "host": "localhost:8765"}
     with (
         TestClient(app, base_url="http://localhost:8765") as client,

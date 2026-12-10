@@ -20,10 +20,20 @@ from __future__ import annotations
 import asyncio
 import enum
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any, Protocol
 
-from riverbend.agent.events import CODE_NOT_DELIVERED, TURN_MERGED
+from riverbend.agent.events import (
+    ABUSE_WARNED,
+    CALL_CLOSED_BY_PATIENT,
+    CALL_ENDED_FOR_ABUSE,
+    CALL_ENDED_FOR_SILENCE,
+    CODE_NOT_DELIVERED,
+    READ_BACK_DROPPED,
+    SILENCE_REPROMPTED,
+    TURN_MERGED,
+    UTTERANCE_TOO_LONG,
+)
 from riverbend.domain.affirmation import is_explicit_affirmation
 from riverbend.voice import protocol as p
 from riverbend.voice.interruptions import (
@@ -40,9 +50,22 @@ from riverbend.voice.interruptions import (
     is_noise,
     looks_like_echo,
 )
+from riverbend.voice.lifecycle import (
+    ABUSE_CLOSING,
+    ABUSE_WARNING,
+    GOODBYE,
+    HANG_UP_AFTER_SECONDS,
+    REPROMPT,
+    REPROMPT_AFTER_SECONDS,
+    SILENCE_GOODBYE,
+    TOO_LONG,
+    Utterance,
+    classify,
+)
 from riverbend.voice.rendering import contains_code, render_for_speech
 from riverbend.voice.speech import sentences
 from riverbend.voice.supervisor import WorkerProcess
+from riverbend.voice.turns import TurnConfig
 
 if TYPE_CHECKING:
     from riverbend.agent.orchestrator import Checkpoint
@@ -96,11 +119,15 @@ class VoiceSession:
         *,
         silence_ms: int,
         clock: Callable[[], float],
+        max_utterance_ms: int = TurnConfig().max_utterance_ms,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._worker, self._browser, self._agent = worker, browser, agent
         self._greeting = greeting
         self._silence_ms = silence_ms
         self._clock = clock
+        self._max_utterance_ms = max_utterance_ms
+        self._sleep = sleep  # injected by tests, so the silence clock never waits in real time
         self.state = CallState.SPEAKING
         self._mode = "auto"
         self._pending: set[int] = set()
@@ -127,6 +154,10 @@ class VoiceSession:
         self._talked_over = False  # the patient began to speak during the reply now playing
         self._awaiting_duck_report = False
         self._reply_from_agent = False  # False for the lines the voice layer says itself
+        # how the call may end without the model (A-39, A-44)
+        self._abuse_count = 0
+        self._reprompted = False  # asked once if the patient is still there
+        self._silence_task: asyncio.Task[None] | None = None
 
     # -- browser side --------------------------------------------------------------------------
     async def start(self) -> None:
@@ -185,14 +216,11 @@ class VoiceSession:
     async def _on_worker(self, message: p.Message, payload: bytes) -> None:
         match message:
             case p.SpeechStart():
-                await self._browser.send_json({"type": "speech_start"})
-                if self._mode == "ptt":  # the key is held: that is as sure as speech gets
-                    await self._on_speech_confirmed()
+                await self._on_speech_start()
             case p.SpeechConfirmed():
                 await self._on_speech_confirmed()
             case p.TurnDiscarded():
-                await self._restore_volume()
-                await self._browser.send_json({"type": "ignored", "reason": message.reason})
+                await self._on_turn_discarded(message)
             case p.Transcript():
                 await self._on_transcript(message)
             case p.AudioOut(id=request) if request in self._pending:
@@ -201,6 +229,19 @@ class VoiceSession:
                 await self._on_synth_done(message)
             case p.WorkerError():
                 await self._on_worker_error(message)
+
+    async def _on_speech_start(self) -> None:
+        if self.state is CallState.LISTENING:
+            self._disarm_silence()  # they are speaking: not silence (R-178)
+        await self._browser.send_json({"type": "speech_start"})
+        if self._mode == "ptt":  # the key is held: that is as sure as speech gets
+            await self._on_speech_confirmed()
+
+    async def _on_turn_discarded(self, message: p.TurnDiscarded) -> None:
+        await self._restore_volume()
+        await self._browser.send_json({"type": "ignored", "reason": message.reason})
+        if self.state is CallState.LISTENING:
+            self._arm_silence()  # a cough is not an answer: the clock starts again
 
     async def _forward_audio(self, request: int, payload: bytes) -> None:
         if request != self._last_segment:  # the page learns which segment the audio belongs to
@@ -244,10 +285,19 @@ class VoiceSession:
             return
         if is_noise(text):
             await self._browser.send_json({"type": "ignored", "reason": "nothing_heard"})
+            self._arm_silence()
             return
         recent = self._clock() - self._reply_ended_at < ECHO_TAIL_SECONDS
         if recent and looks_like_echo(text, self._last_spoken):
             await self._browser.send_json({"type": "ignored", "reason": "echo"})
+            self._arm_silence()
+            return
+        too_long = message.audio_ms >= self._max_utterance_ms
+        if too_long and classify(text) is not Utterance.EMERGENCY:  # an emergency is never dropped
+            self._agent.note(UTTERANCE_TOO_LONG)
+            await self._browser.send_json({"type": "transcript", "text": text})
+            self._forget_pending()
+            await self._say(TOO_LONG, ReplyKind.PLAIN)
             return
         self._turn = {
             "endpoint_ms": self._silence_ms if self._mode == "auto" else 0,
@@ -278,6 +328,8 @@ class VoiceSession:
         self._playback.unfreeze()
         await self._restore_volume()
         await self._browser.send_json({"type": "ignored", "reason": reason})
+        if self.state is CallState.LISTENING:  # the reply had ended: that sound was not an answer
+            self._arm_silence()
 
     async def _barge_in(self, text: str, *, stop: bool = True) -> None:
         """A real interruption: stop, cancel, and decide by what was playing (A-43). With
@@ -340,6 +392,7 @@ class VoiceSession:
 
     # -- turns ---------------------------------------------------------------------------------
     async def _start_turn(self, text: str) -> None:
+        self._reprompted = False  # they spoke: a later silence is reprompted again (A-44)
         if self._offered_code_again:  # they were asked whether to say the code again
             self._offered_code_again = False
             if is_explicit_affirmation(text) or asks_for_repeat(text):
@@ -347,10 +400,40 @@ class VoiceSession:
                 return
             text = f"{self._held_text} {text}".strip()
             self._held_text = ""
+        if await self._without_the_model(text):
+            return
         self.state = CallState.THINKING
         await self._browser.send_json({"type": "state", "state": "thinking"})
         await self._browser.send_json({"type": "transcript", "text": text})
         self._spawn(self._respond(text))
+
+    def _forget_pending(self) -> None:
+        """A line only the voice layer says is about to change the subject. A yes to it must not
+        count as a yes to a read-back that is still waiting (R-28, R-31)."""
+        if self._agent.interrupt() is not None:
+            self._agent.note(READ_BACK_DROPPED)
+
+    async def _without_the_model(self, text: str) -> bool:
+        """A goodbye or abusive language is answered with a fixed line and no model call, and an
+        emergency or self-harm wording is left to the agent's safety check (A-39, A-44). True if
+        this turn was handled here."""
+        kind = classify(text)
+        closing = kind is Utterance.CLOSING and not self._agent.has_pending
+        if kind is not Utterance.ABUSE and not closing:
+            return False
+        await self._browser.send_json({"type": "transcript", "text": text})
+        if closing:
+            self._agent.note(CALL_CLOSED_BY_PATIENT)
+            await self.say_goodbye_and_hang_up(GOODBYE)
+        elif self._abuse_count == 0:
+            self._abuse_count = 1
+            self._agent.note(ABUSE_WARNED)
+            self._forget_pending()
+            await self._say(ABUSE_WARNING, ReplyKind.PLAIN)
+        else:
+            self._agent.note(CALL_ENDED_FOR_ABUSE)
+            await self.say_goodbye_and_hang_up(ABUSE_CLOSING)
+        return True
 
     async def _respond(self, text: str) -> None:
         started = self._clock()
@@ -371,6 +454,9 @@ class VoiceSession:
             extra, self._superseded = " ".join(self._superseded), []
             if self._agent.commits_made > commits:  # it ran: tell the result, answer them next
                 self._held_text, offer = extra, OFFER_CHANGE
+                break
+            if classify(extra) in (Utterance.ABUSE, Utterance.CLOSING):  # not for the model (A-44)
+                self._held_text = extra  # this turn's answer plays first, then the gate decides
                 break
             self._agent.rollback(checkpoint)  # nothing was committed: forget the cancelled turn
             self._agent.note(TURN_MERGED)
@@ -399,6 +485,7 @@ class VoiceSession:
         """Take the SPEAKING state and register every piece, with no await, so the call cannot
         look finished while later pieces are still to be queued. The page keeps the written
         reply; the audio is rendered, one request per sentence so playback progress maps back."""
+        self._disarm_silence()
         self.state = CallState.SPEAKING
         self._kind = kind
         self._playback = Playback()
@@ -462,8 +549,8 @@ class VoiceSession:
             return
         if self._held_text and not self._offered_code_again:
             held, self._held_text = self._held_text, ""
-            if self._agent.has_pending:  # a read-back is waiting for its own yes: not this one
-                self._agent.note("held_text_dropped")
+            if self._agent.has_pending and classify(held) is not Utterance.ABUSE:
+                self._agent.note("held_text_dropped")  # a read-back waits for its own yes
             else:
                 self._turn = {}
                 await self._start_turn(held)
@@ -481,14 +568,63 @@ class VoiceSession:
         )
         if message.code == "stt_failed":
             await self._restore_volume()
+            if self.state is CallState.LISTENING:
+                self._arm_silence()  # nothing was heard: the clock was stopped for nothing
         if message.code == "tts_failed" and message.id is not None:
             self._pending.discard(message.id)
-            if not self._pending:
+            if not self._pending and self._hang_up_after_playback:
+                await self.end()  # the goodbye was decided; the page shows its text
+            elif not self._pending:
                 await self._listen_again()
 
     async def _listen_again(self) -> None:
+        if self.state is CallState.ENDED:  # a late handler must not revive a call that has ended
+            return
         self.state = CallState.LISTENING
         await self._browser.send_json({"type": "state", "state": "listening"})
+        self._arm_silence()
+
+    # -- silence (R-178, A-44) ------------------------------------------------------------------
+    def _arm_silence(self) -> None:
+        """Start the silence clock: 8 s to the reprompt, then 20 s more to the goodbye."""
+        self._disarm_silence()
+        delay = HANG_UP_AFTER_SECONDS if self._reprompted else REPROMPT_AFTER_SECONDS
+        task = asyncio.ensure_future(self._after_silence(delay))
+        self._silence_task = task
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _disarm_silence(self) -> None:
+        task, self._silence_task = self._silence_task, None
+        if task is not None:
+            task.cancel()
+
+    async def _after_silence(self, delay: float) -> None:
+        await self._sleep(delay)
+        self._silence_task = None  # this task is acting now; the next reply must not cancel it
+        if self.state is not CallState.LISTENING or self._talked_over:
+            return  # still speaking as the reply ended: their words, not silence, come next
+        try:
+            if self._reprompted:
+                self._agent.note(CALL_ENDED_FOR_SILENCE)
+                await self.say_goodbye_and_hang_up(SILENCE_GOODBYE)
+            else:
+                self._reprompted = True
+                self._agent.note(SILENCE_REPROMPTED)
+                await self._reprompt()
+        except Exception as problem:  # noqa: BLE001 - a lost clock would leave the call open for ever
+            logger.error("the silence clock failed: %s", type(problem).__name__)
+            await self.end("Something went wrong on our side. Please call again.")
+
+    async def _reprompt(self) -> None:
+        """Ask if the patient is there. With a read-back waiting the read-back is asked again
+        instead, so a yes to "are you still there?" can never be taken as a yes to the booking."""
+        pending = self._agent.interrupt()
+        if pending is None:
+            await self._say(REPROMPT, ReplyKind.PLAIN)
+            return
+        self._agent.restate(pending)
+        await self._say(REPEAT_READ_BACK + pending.read_back, ReplyKind.READ_BACK)
 
     # -- lifecycle -----------------------------------------------------------------------------
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:

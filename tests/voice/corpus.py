@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from riverbend.voice.interruptions import FIXED_LINES as INTERRUPTION_LINES
+from riverbend.voice.lifecycle import FIXED_LINES as LIFECYCLE_LINES
+
 ROOT = Path(__file__).resolve().parents[2]
 GREETING = "Hello, this is the Riverbend General Hospital scheduling assistant. How can I help?"
 # Fictional names only; each is a case the lexicon is likely to lack.
@@ -42,6 +45,8 @@ def made_up_sentences() -> list[str]:
     code, reference = "SGPMHB10", "HO-4K7X2M"  # fixed, so a failure names the same text each run
     return [
         GREETING,
+        *LIFECYCLE_LINES,
+        *INTERRUPTION_LINES,
         f"You're booked for a Follow-up Visit on Monday 14 December at 12:00 PM MST. "
         f"Your confirmation code is {code}.",
         f"I've asked staff to call you. Your reference is {reference}; "
