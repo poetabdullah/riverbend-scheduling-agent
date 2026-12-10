@@ -126,11 +126,11 @@ def test_the_minimum_utterance_boundary_is_exact() -> None:
     assert isinstance(run(TurnDetector(CONFIG), "sss" + "." * 10)[-1], TurnEnded)
 
 
-def test_the_default_minimum_of_300_ms_needs_ten_voiced_frames() -> None:
-    nine = run(TurnDetector(), "s" * 9 + "." * 22)
-    ten = run(TurnDetector(), "s" * 10 + "." * 22)
-    assert nine[-1] == TurnDropped("too_short")
-    assert isinstance(ten[-1], TurnEnded)
+def test_the_default_minimum_of_500_ms_needs_sixteen_voiced_frames() -> None:
+    fifteen = run(TurnDetector(), "s" * 15 + "." * 22)  # 480 ms
+    sixteen = run(TurnDetector(), "s" * 16 + "." * 22)  # 512 ms
+    assert fifteen[-1] == TurnDropped("too_short")
+    assert isinstance(sixteen[-1], TurnEnded)
 
 
 def test_the_maximum_cut_comes_at_exactly_the_configured_length() -> None:
@@ -152,14 +152,14 @@ def test_a_held_key_whose_release_never_arrives_is_cut_at_the_maximum() -> None:
 
 
 def test_speech_is_confirmed_once_after_300_ms_and_not_before() -> None:
-    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96))
+    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96, barge_in_ms=300))
     assert run(detector, "s" * 9) == [SpeechStarted()]  # 288 ms: a cough, not yet speech
     assert run(detector, "s") == [SpeechConfirmed(320)]  # the tenth voiced frame
     assert run(detector, "s" * 5) == []  # said once per utterance
 
 
 def test_a_click_is_never_confirmed_and_the_next_utterance_is_confirmed_again() -> None:
-    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96))
+    detector = TurnDetector(TurnConfig(silence_ms=320, min_utterance_ms=96, barge_in_ms=300))
     events = run(detector, "ss" + "." * 10)
     assert SpeechConfirmed(64) not in events
     assert not any(isinstance(event, SpeechConfirmed) for event in events)

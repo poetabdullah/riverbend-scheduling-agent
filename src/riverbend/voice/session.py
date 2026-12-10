@@ -32,11 +32,13 @@ from riverbend.agent.events import (
     READ_BACK_DROPPED,
     SILENCE_REPROMPTED,
     TURN_MERGED,
+    UNCLEAR_SPEECH,
     UTTERANCE_TOO_LONG,
 )
 from riverbend.domain.affirmation import is_explicit_affirmation
 from riverbend.voice import protocol as p
 from riverbend.voice.interruptions import (
+    ECHO_GUARD_SECONDS,
     OFFER_CHANGE,
     OFFER_CODE_AGAIN,
     REPEAT_CODE,
@@ -49,6 +51,7 @@ from riverbend.voice.interruptions import (
     is_backchannel,
     is_noise,
     looks_like_echo,
+    not_the_patient,
 )
 from riverbend.voice.lifecycle import (
     ABUSE_CLOSING,
@@ -59,6 +62,8 @@ from riverbend.voice.lifecycle import (
     REPROMPT_AFTER_SECONDS,
     SILENCE_GOODBYE,
     TOO_LONG,
+    UNCLEAR,
+    UNCLEAR_BELOW,
     Utterance,
     classify,
 )
@@ -120,6 +125,7 @@ class VoiceSession:
         silence_ms: int,
         clock: Callable[[], float],
         max_utterance_ms: int = TurnConfig().max_utterance_ms,
+        echo_guard_seconds: float = ECHO_GUARD_SECONDS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._worker, self._browser, self._agent = worker, browser, agent
@@ -127,6 +133,7 @@ class VoiceSession:
         self._silence_ms = silence_ms
         self._clock = clock
         self._max_utterance_ms = max_utterance_ms
+        self._echo_guard_seconds = echo_guard_seconds
         self._sleep = sleep  # injected by tests, so the silence clock never waits in real time
         self.state = CallState.SPEAKING
         self._mode = "auto"
@@ -156,6 +163,7 @@ class VoiceSession:
         self._reply_from_agent = False  # False for the lines the voice layer says itself
         # how the call may end without the model (A-39, A-44)
         self._abuse_count = 0
+        self._confidence = 1.0  # of the transcript being handled
         self._reprompted = False  # asked once if the patient is still there
         self._silence_task: asyncio.Task[None] | None = None
 
@@ -271,6 +279,7 @@ class VoiceSession:
 
     async def _on_transcript(self, message: p.Transcript) -> None:
         text = message.text.strip()
+        self._confidence = message.confidence
         if self.state is CallState.SPEAKING:
             await self._transcript_while_speaking(text)
         elif self.state is CallState.THINKING:
@@ -287,7 +296,19 @@ class VoiceSession:
             await self._browser.send_json({"type": "ignored", "reason": "nothing_heard"})
             self._arm_silence()
             return
-        recent = self._clock() - self._reply_ended_at < ECHO_TAIL_SECONDS
+        if self._is_unclear(text):  # heard badly: ask again, never pass it on as content
+            self._agent.note(UNCLEAR_SPEECH)
+            await self._browser.send_json({"type": "ignored", "reason": "unclear"})
+            await self._say(UNCLEAR, ReplyKind.PLAIN)
+            return
+        since = self._clock() - self._reply_ended_at
+        if since < self._echo_guard_seconds and self._not_the_patient(
+            text
+        ):  # the tail of the reply
+            await self._browser.send_json({"type": "ignored", "reason": "echo"})
+            self._arm_silence()
+            return
+        recent = since < ECHO_TAIL_SECONDS
         if recent and looks_like_echo(text, self._last_spoken):
             await self._browser.send_json({"type": "ignored", "reason": "echo"})
             self._arm_silence()
@@ -304,6 +325,7 @@ class VoiceSession:
             "stt_ms": message.stt_ms,
             "audio_ms": message.audio_ms,
         }
+        await self._browser.send_json({"type": "transcript", "text": text})  # shown once, as said
         await self._start_turn(text)
 
     async def _transcript_while_speaking(self, text: str) -> None:
@@ -316,12 +338,26 @@ class VoiceSession:
         """Backchannel, noise and echo are false interruptions; anything else is real."""
         if is_noise(text):
             await self._false_interruption("nothing_heard")
+        elif self._is_unclear(text):
+            await self._false_interruption("unclear")
         elif is_backchannel(text):
             await self._false_interruption("backchannel")
         elif looks_like_echo(text, self._playback.spoken_text()):
             await self._false_interruption("echo")
+        elif self._not_the_patient(text):  # too short to be an answer, or the assistant's words
+            await self._false_interruption("short_or_echo")
         else:
             await self._barge_in(text, stop=stop)
+
+    def _is_unclear(self, text: str) -> bool:
+        """Heard with low confidence. An emergency wording is always passed on."""
+        return self._confidence < UNCLEAR_BELOW and classify(text) is not Utterance.EMERGENCY
+
+    def _not_the_patient(self, text: str) -> bool:
+        """Too short to be an answer over the assistant, or its own words; never an emergency."""
+        return classify(text) is not Utterance.EMERGENCY and not_the_patient(
+            text, self._last_spoken
+        )
 
     async def _false_interruption(self, reason: str) -> None:
         self._talked_over = False
@@ -344,10 +380,10 @@ class VoiceSession:
         self._awaiting_duck_report = False
         if self._reply_from_agent:  # a line the voice layer said itself is not in the history
             self._agent.trim_last_reply(playback.heard_text())
+        await self._browser.send_json({"type": "transcript", "text": text})  # shown once, as said
         # Whatever the patient said earlier and is still waiting to be answered joins this turn.
         text = " ".join(filter(None, [self._held_text, *self._superseded, text]))
         self._held_text, self._superseded = "", []
-        await self._browser.send_json({"type": "transcript", "text": text})
         if kind is ReplyKind.GOODBYE:
             self._hang_up_after_playback = False  # the patient is still here (R-199)
         elif kind is ReplyKind.READ_BACK and not playback.read_back_heard():
@@ -383,7 +419,7 @@ class VoiceSession:
         """The patient spoke while the agent was working: both utterances become one turn, unless
         a change was already committed, which stands (R-197). Nothing can stop the thread, so
         this waits for it in `_respond`."""
-        if is_noise(text) or is_backchannel(text):
+        if is_noise(text) or is_backchannel(text) or self._is_unclear(text):
             reason = "nothing_heard" if is_noise(text) else "backchannel"
             await self._browser.send_json({"type": "ignored", "reason": reason})
             return
@@ -404,7 +440,6 @@ class VoiceSession:
             return
         self.state = CallState.THINKING
         await self._browser.send_json({"type": "state", "state": "thinking"})
-        await self._browser.send_json({"type": "transcript", "text": text})
         self._spawn(self._respond(text))
 
     def _forget_pending(self) -> None:
@@ -421,7 +456,6 @@ class VoiceSession:
         closing = kind is Utterance.CLOSING and not self._agent.has_pending
         if kind is not Utterance.ABUSE and not closing:
             return False
-        await self._browser.send_json({"type": "transcript", "text": text})
         if closing:
             self._agent.note(CALL_CLOSED_BY_PATIENT)
             await self.say_goodbye_and_hang_up(GOODBYE)

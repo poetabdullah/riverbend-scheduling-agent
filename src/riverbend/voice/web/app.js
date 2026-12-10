@@ -1,4 +1,4 @@
-import { Playback } from "/playback.js";
+import { Playback, formatMs } from "/playback.js";
 
 // The browser side of a call (A-34): microphone out, speech in, a log, and push to talk.
 const $ = (id) => document.getElementById(id);
@@ -121,7 +121,7 @@ function showTurn(m) {
   const row = turns.insertRow();
   row.insertCell().textContent = turnCount;
   for (const value of [m.endpoint_ms, m.stt_ms, m.agent_ms, m.tts_first_ms, m.first_answer_audio_ms]) {
-    row.insertCell().textContent = `${value} ms`;
+    row.insertCell().textContent = formatMs(value);
   }
 }
 

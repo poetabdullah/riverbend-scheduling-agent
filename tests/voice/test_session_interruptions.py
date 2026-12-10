@@ -166,7 +166,7 @@ def test_a_reply_heard_not_at_all_is_trimmed_to_nothing() -> None:
 
     scenario_call(
         steps,
-        stt=["tell me more", "no stop"],
+        stt=["tell me more", "no please stop it"],
         agent=StubAgent(reply_with(LONG, "Stopped.")),
         word_ms=WORD_MS,
     )
@@ -183,13 +183,17 @@ def test_several_interruptions_in_a_row_leave_no_stale_audio_and_no_double_repli
         await call.browser.wait_for("reply_done", count=4)
         replies = [m["text"] for m in call.browser.of_type("reply")]
         assert replies == [LONG, LONG, LONG]
-        assert call.agent.heard == ["tell me more", "wait one", "wait two"]
+        assert call.agent.heard == [
+            "tell me more",
+            "wait one moment please",
+            "wait two moments please",
+        ]
         sent = [m.id for m in synthesized(call)]
         assert len(sent) == len(set(sent))  # every request id is used once, across interruptions
 
     scenario_call(
         steps,
-        stt=["tell me more", "wait one", "wait two"],
+        stt=["tell me more", "wait one moment please", "wait two moments please"],
         agent=StubAgent(LONG),
         word_ms=WORD_MS,
     )
@@ -241,10 +245,10 @@ def test_other_words_over_a_read_back_not_heard_in_full_go_to_the_agent_with_not
         assert call.agent.interrupted == 1
         assert call.agent.restated == []
         assert call.agent.pending is None
-        assert call.agent.heard == ["book it", "actually Tuesday"]
+        assert call.agent.heard == ["book it", "actually make it Tuesday"]
 
     scenario_call(
-        steps, stt=["book it", "actually Tuesday"], agent=read_back_agent(), word_ms=WORD_MS
+        steps, stt=["book it", "actually make it Tuesday"], agent=read_back_agent(), word_ms=WORD_MS
     )
 
 
@@ -256,9 +260,14 @@ def test_a_read_back_heard_in_full_keeps_its_pending_action_and_a_yes_counts() -
         await call.browser.wait_for("reply", count=2)
         assert call.agent.interrupted == 0
         assert call.agent.pending is not None
-        assert call.agent.heard == ["book it", "yes"]
+        assert call.agent.heard == ["book it", "yes please go ahead"]
 
-    scenario_call(steps, stt=["book it", "yes"], agent=read_back_agent("Booked."), word_ms=WORD_MS)
+    scenario_call(
+        steps,
+        stt=["book it", "yes please go ahead"],
+        agent=read_back_agent("Booked."),
+        word_ms=WORD_MS,
+    )
 
 
 # ----- by what was playing: a confirmation code (R-196) --------------------------------------
@@ -287,7 +296,7 @@ def test_a_code_cut_off_is_never_delivered_it_is_offered_again_and_said_on_a_yes
 
     scenario_call(
         steps,
-        stt=["book it", "thanks", "yes please"],
+        stt=["book it", "thanks that is great", "yes please"],
         agent=StubAgent(reply_with(CODE_REPLY)),
         word_ms=WORD_MS,
     )
@@ -303,11 +312,11 @@ def test_a_code_never_delivered_is_recorded_when_the_call_ends() -> None:
         await call.browser.wait_for("reply", count=2)
         await call.session.end()
         assert call.agent.events.count("code_not_delivered") == 1
-        assert call.agent.heard == ["book it", "thanks no thanks"]  # their words, merged
+        assert call.agent.heard == ["book it", "thanks that is great no thanks"]  # words, merged
 
     scenario_call(
         steps,
-        stt=["book it", "thanks", "no thanks"],
+        stt=["book it", "thanks that is great", "no thanks"],
         agent=StubAgent(reply_with(CODE_REPLY, "You're welcome.")),
         word_ms=WORD_MS,
     )
@@ -618,11 +627,13 @@ def test_a_line_the_voice_layer_says_itself_is_never_trimmed_into_the_agents_his
         await talk_over(call)  # and the patient talks over the offer
         await call.browser.wait_for("reply", count=2)
         assert len(call.agent.trimmed) == 1  # the offer was never in the agent's history
-        assert call.agent.heard[-1] == "thanks what about tuesday"  # their earlier words kept
+        assert (
+            call.agent.heard[-1] == "thanks that is great what about tuesday"
+        )  # their earlier words kept
 
     scenario_call(
         steps,
-        stt=["book it", "thanks", "what about tuesday"],
+        stt=["book it", "thanks that is great", "what about tuesday"],
         agent=StubAgent(reply_with(CODE_REPLY, "Tuesday is open.")),
         word_ms=WORD_MS,
     )

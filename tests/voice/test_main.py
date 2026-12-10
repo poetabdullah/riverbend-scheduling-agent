@@ -59,6 +59,18 @@ def test_settings_default_and_read_the_environment() -> None:
     assert (custom.port, custom.models_dir) == (9000, Path("/m"))
 
 
+def test_the_detector_threshold_defaults_to_a_stricter_value_and_can_be_set() -> None:
+    assert VoiceSettings.from_env({}).vad_threshold == 0.65  # Silero's own default is 0.5
+    assert VoiceSettings.from_env({"VOICE_VAD_THRESHOLD": "0.8"}).vad_threshold == 0.8
+    assert VoiceSettings.from_env({"VOICE_BARGE_IN_MS": "700"}).turns.barge_in_ms == 700
+
+
+@pytest.mark.parametrize("bad", ["loud", "0.05", "0.99", "-1"])
+def test_a_threshold_outside_the_sensible_range_is_refused_naming_the_variable(bad: str) -> None:
+    with pytest.raises(ValueError, match="VOICE_VAD_THRESHOLD"):
+        VoiceSettings.from_env({"VOICE_VAD_THRESHOLD": bad})
+
+
 @pytest.mark.parametrize(
     "bad", [{"VOICE_SILENCE_MS": "fast"}, {"VOICE_SILENCE_MS": "5"}, {"VOICE_PORT": "80"}]
 )

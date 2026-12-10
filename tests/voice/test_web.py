@@ -131,4 +131,4 @@ def test_the_page_obeys_the_servers_duck_unduck_and_stop_and_reports_playback_pr
         assert message in script
     assert 'type: "progress"' in script
     assert "playback.stop()" in script
-    assert 'import { Playback } from "/playback.js"' in script
+    assert 'import { Playback, formatMs } from "/playback.js"' in script

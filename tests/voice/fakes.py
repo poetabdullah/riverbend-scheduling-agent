@@ -36,12 +36,18 @@ class FakeStt:
     def __init__(self, texts: list[str] | None = None) -> None:
         self.texts = list(texts or [])
         self.heard: list[int] = []  # the length in bytes of each utterance transcribed
+        self.confidence = 1.0
 
     def transcribe(self, pcm: bytes) -> str:
         self.heard.append(len(pcm))
         if "fail" in self.texts[:1]:
             raise RuntimeError("the recognizer failed")
-        return self.texts.pop(0) if self.texts else ""
+        text = self.texts.pop(0) if self.texts else ""
+        self.confidence = 1.0
+        if text.startswith("~"):  # "~0.3|words": heard with that confidence
+            level, _, text = text[1:].partition("|")
+            self.confidence = float(level)
+        return text
 
 
 class FakeTts:

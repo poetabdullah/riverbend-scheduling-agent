@@ -29,6 +29,7 @@ CALL_ENDED_FOR_ABUSE = "call_ended_for_abuse"  # the second one (voice)
 SILENCE_REPROMPTED = "silence_reprompted"  # nothing heard for a while: asked if they are there
 CALL_ENDED_FOR_SILENCE = "call_ended_for_silence"  # and still nothing: the call was ended
 UTTERANCE_TOO_LONG = "utterance_too_long"  # an utterance cut at the limit: asked to say it again
+UNCLEAR_SPEECH = "unclear_speech"  # heard with low confidence: asked to say it again
 READ_BACK_DROPPED = (
     "read_back_dropped"  # a voice-only line changed the subject: no yes carries over
 )

@@ -28,6 +28,7 @@ class Call:
         greeting: str,
         clock: Callable[[], float] = time.perf_counter,
         max_utterance_ms: int = 30_000,
+        echo_guard_seconds: float = 0.0,  # the fake worker answers at once; real speech never does
     ) -> None:
         self.worker, self.agent = worker, agent
         self.sleep = FakeSleep()
@@ -41,6 +42,7 @@ class Call:
             clock=clock,
             max_utterance_ms=max_utterance_ms,
             sleep=self.sleep,
+            echo_guard_seconds=echo_guard_seconds,
         )
         self.pump: asyncio.Task[None] | None = None
 
@@ -89,6 +91,7 @@ def scenario_call(
     word_ms: int = 10,
     clock: Callable[[], float] = time.perf_counter,
     max_utterance_ms: int = 30_000,
+    echo_guard_seconds: float = 0.0,
 ) -> Call:
     async def go() -> Call:
         call = Call(
@@ -97,6 +100,7 @@ def scenario_call(
             greeting,
             clock,
             max_utterance_ms,
+            echo_guard_seconds,
         )
         try:
             await call.open()
@@ -282,7 +286,13 @@ def test_a_worker_that_dies_during_the_call_surfaces_from_the_pump() -> None:
         worker = fake_worker("crash_on_synth")
         browser = FakeBrowser()
         session = VoiceSession(
-            worker, browser, StubAgent(), "Hello.", silence_ms=200, clock=time.perf_counter
+            worker,
+            browser,
+            StubAgent(),
+            "Hello.",
+            silence_ms=200,
+            clock=time.perf_counter,
+            echo_guard_seconds=0.0,
         )
         try:
             await worker.start()
@@ -304,7 +314,13 @@ def test_a_hang_up_mid_reply_does_not_leak_into_the_next_call() -> None:
         first_browser, second_browser = FakeBrowser(), FakeBrowser()
         long_reply = StubAgent("One two three. Four five six. Seven eight nine. Ten eleven twelve.")
         first = VoiceSession(
-            worker, first_browser, long_reply, "Hello.", silence_ms=200, clock=time.perf_counter
+            worker,
+            first_browser,
+            long_reply,
+            "Hello.",
+            silence_ms=200,
+            clock=time.perf_counter,
+            echo_guard_seconds=0.0,
         )
         try:
             await worker.start()
@@ -328,6 +344,7 @@ def test_a_hang_up_mid_reply_does_not_leak_into_the_next_call() -> None:
                 "Welcome back now.",
                 silence_ms=200,
                 clock=time.perf_counter,
+                echo_guard_seconds=0.0,
             )
             pump = asyncio.create_task(second.pump())
             await second.start()

@@ -163,7 +163,9 @@ def test_an_agent_failure_tells_the_caller_closes_the_socket_and_frees_the_line(
     def boom(_text: str) -> str:
         raise RuntimeError("model timeout")
 
-    with build_with(StubAgent(boom), ["hi", "hi"]) as client:
+    with build_with(
+        StubAgent(boom), ["hello there I need help", "hello there I need help"]
+    ) as client:
         with client.websocket_connect("/ws", headers=ORIGIN) as socket:
             speak_one_turn(socket)
             assert "went wrong" in read_until(socket, "error")["message"]

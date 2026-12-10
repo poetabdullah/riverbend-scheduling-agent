@@ -106,6 +106,29 @@ def looks_like_echo(heard: str, spoken: str) -> bool:
     return matched / len(heard_words) >= ECHO_MATCH
 
 
+# While the assistant speaks, and for a moment after, the microphone hears the room and the
+# assistant's own voice: a transcript this short, or mostly the assistant's own words, is not the
+# patient. An emergency wording is never ignored, whatever its length.
+MIN_WORDS_OVER_ASSISTANT: Final = 3
+OVERLAP_SHARE: Final = 0.6  # the share of heard words that are words the assistant is saying
+ECHO_GUARD_SECONDS: Final = 0.5
+
+
+def overlaps_assistant(heard: str, spoken: str) -> bool:
+    """Three words or more, most of them among the assistant's own current words."""
+    heard_words, spoken_words = normalise(heard).split(), set(normalise(spoken).split())
+    if len(heard_words) < MIN_WORDS_OVER_ASSISTANT or not spoken_words:
+        return False
+    return sum(word in spoken_words for word in heard_words) / len(heard_words) >= OVERLAP_SHARE
+
+
+def not_the_patient(heard: str, spoken: str) -> bool:
+    """Too short to be an answer over the assistant's voice, or the assistant's own words."""
+    return len(normalise(heard).split()) < MIN_WORDS_OVER_ASSISTANT or overlaps_assistant(
+        heard, spoken
+    )
+
+
 def asks_for_repeat(text: str) -> bool:
     return _ASKS_FOR_REPEAT.search(normalise(text)) is not None
 

@@ -8,6 +8,7 @@ exercises them and is skipped when the models are absent (`make voice-models-tes
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import Final, Protocol
 
 import numpy as np
 
-from riverbend.voice.turns import FRAME_SAMPLES, SAMPLE_RATE
+from riverbend.voice.turns import DEFAULT_VAD_THRESHOLD, FRAME_SAMPLES, SAMPLE_RATE
 from riverbend.voice.worker.espeak import Espeak, EspeakUnavailable
 from riverbend.voice.worker.phonemes import Phonemizer, load_lexicon, load_tokens
 
@@ -36,6 +37,7 @@ class Vad(Protocol):
 
 class Stt(Protocol):
     name: str
+    confidence: float  # of the last transcription: its least certain word piece, 0 to 1
 
     def transcribe(self, pcm: bytes) -> str: ...
 
@@ -86,12 +88,12 @@ def _floats(pcm: bytes) -> np.ndarray:
 class SherpaVad:
     """Silero voice activity detection, one 32 ms frame at a time."""
 
-    def __init__(self, paths: ModelPaths) -> None:
+    def __init__(self, paths: ModelPaths, threshold: float = DEFAULT_VAD_THRESHOLD) -> None:
         import sherpa_onnx
 
         silero = sherpa_onnx.SileroVadModelConfig(
             model=str(paths.vad),
-            threshold=0.5,
+            threshold=threshold,
             min_silence_duration=0.1,
             min_speech_duration=0.05,
             window_size=FRAME_SAMPLES,
@@ -124,12 +126,18 @@ class SherpaParakeet:
             model_type="nemo_transducer",
             num_threads=_THREADS,
         )
+        self.confidence = 1.0
 
     def transcribe(self, pcm: bytes) -> str:
         stream = self._recognizer.create_stream()
         stream.accept_waveform(SAMPLE_RATE, _floats(pcm))
         self._recognizer.decode_stream(stream)
-        return str(stream.result.text).strip()
+        result = stream.result
+        # The least certain word piece decides: right transcripts never fell below 0.69, wrong
+        # ones always did below 0.42 (a synthetic set, docs/VOICE.md).
+        log_probs = list(result.ys_log_probs)
+        self.confidence = math.exp(min(log_probs)) if log_probs else 1.0
+        return str(result.text).strip()
 
 
 class SherpaKokoro:
