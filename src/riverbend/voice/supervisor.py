@@ -121,6 +121,10 @@ class WorkerProcess:
             await asyncio.gather(reader, return_exceptions=True)
         if process is None:
             return
+        # Nobody reads the worker's output any more, and a worker that is still speaking blocks on
+        # a full pipe and cannot even read the shutdown message. Discard what it sends until it
+        # ends.
+        drain = asyncio.ensure_future(_discard(process.stdout)) if process.stdout else None
         with contextlib.suppress(BrokenPipeError, ConnectionResetError, ProtocolError):
             if process.stdin is not None and process.returncode is None:
                 process.stdin.write(p.encode(p.Shutdown()))
@@ -131,9 +135,9 @@ class WorkerProcess:
         except TimeoutError:
             process.kill()
             await process.wait()
-        if process.stdout is not None:  # read to the end so the pipe's transport is closed
+        if drain is not None:  # ends at the worker's end of file; the transport is closed with it
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(process.stdout.read(), self._stop_grace)
+                await asyncio.wait_for(drain, self._stop_grace)
 
     def _require(self) -> asyncio.subprocess.Process:
         if self._failure is not None:
@@ -173,3 +177,9 @@ class WorkerProcess:
                 "Run `uv sync` to reinstall it, then start again."
             )
         return WorkerUnavailable(f"The speech worker stopped (exit code {code}).")
+
+
+async def _discard(stream: asyncio.StreamReader) -> None:
+    """Read and throw away everything the worker writes, until it closes its output."""
+    while await stream.read(65536):
+        pass

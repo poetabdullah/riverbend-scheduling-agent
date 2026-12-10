@@ -88,6 +88,7 @@ def main(
     configured = os.environ.get("RIVERBEND_VOICE_MODELS", "").strip()
     models_dir = args.dir or (Path(configured) if configured else default_models_dir())
     for asset in assets:
+        print(f"{asset.name}: checking, downloading if missing (can take a while)...", flush=True)
         try:
             fetched = install(asset, models_dir, opener)
         except (OSError, ChecksumMismatch, tarfile.TarError) as problem:

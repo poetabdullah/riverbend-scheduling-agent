@@ -201,5 +201,5 @@ def _parse_control(text: str) -> dict[str, Any] | None:
 
 
 async def _close(socket: WebSocket) -> None:
-    with contextlib.suppress(RuntimeError):  # already closed by the other side
+    with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # the other side hung up first
         await socket.close()

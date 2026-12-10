@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import WebSocket
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
 from riverbend.voice.errors import CallSetupFailed
-from riverbend.voice.server import create_voice_app, origin_allowed
+from riverbend.voice.server import _close, create_voice_app, origin_allowed
 from riverbend.voice.session import CallAgent
-from tests.voice.conftest import fake_worker
+from tests.voice.conftest import fake_worker, run
 from tests.voice.fakes import silence_frame, speech_frame
 from tests.voice.stubs import StubAgent
 
@@ -198,3 +199,13 @@ def test_an_oversized_or_deeply_nested_control_message_is_ignored(junk: str) -> 
         socket.send_text(junk)
         read_until(socket, "reply_done")  # the call is still alive
         socket.send_text(json.dumps({"type": "hangup"}))
+
+
+def test_closing_a_socket_the_caller_already_hung_up_on_does_not_raise() -> None:
+    """Every closed browser tab hangs up first; the server must not log a traceback for it."""
+
+    class HungUp:
+        async def close(self) -> None:
+            raise WebSocketDisconnect(code=1006)
+
+    run(lambda: _close(cast("WebSocket", HungUp())))
