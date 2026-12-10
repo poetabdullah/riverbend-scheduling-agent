@@ -1,6 +1,6 @@
 # Voice
 
-The same agent core, spoken to in a browser. This file states only what the code and tests show. It is the **walking skeleton** ([019]): one turn at a time, no interruption handling. Later changes add barge-in, silence handling, holding phrases and spoken forms of codes and dates, and extend this file.
+The same agent core, spoken to in a browser. This file states only what the code and tests show. It describes the voice interface as built: the patient can talk over the assistant, a goodbye, abuse and silence are handled without the model, and codes, dates and names are spoken from phonemes. What is not built is listed under Limitations and Known limitations.
 
 ## What exists
 ```
@@ -110,21 +110,43 @@ Read on 10 December 2026 for this section (the pages named; the figures are as t
 
 **End to end.** The page shows, for every turn, the wait for silence (the configured threshold), recognition time, agent time, time to the first synthesized audio, and their sum as "first answer audio". That sum is computed by the server (`tests/voice/test_session.py`); it leaves out browser capture, the pipe and playback buffering, and it has not yet been measured against a live model. The Part 1 smoke run gave 1.8 to 2.4 s per warm model call and a tool turn makes two, so a tool turn is expected to be well above 3 s; that expectation is an estimate, not a result.
 
-**Two metrics** (to be reported with measurements at [E]): "first audio", where a holding phrase counts, target 1.5 s; and "first answer audio", measured and reported as it is. The holding phrase, streaming the model's reply and a model comparison are not built yet.
+**Two metrics:** "first audio", where a holding phrase counts, target 1.5 s; and "first answer audio", reported as it is. No holding phrase exists, so for a model turn the two are the same number, and **the 1.5 s target is not met**.
+
+**Measured calls** (10 December 2026, Intel i7-9750H, Python 3.15, `claude-sonnet-5-5`, a synthetic patient voice, the 700 ms silence threshold; full tables in `transcripts/voice/`):
+
+| Turn kind | Agent (model and tools) | Speech to first audio | First answer audio |
+|---|---|---|---|
+| A turn where the model looked something up (slots, a booking or move, insurance, parking; the transcripts do not list the tool calls): 8 turns | 2.7 to 6.5 s | 1.4 to 5.1 s | 5.7 to 10.0 s (median 7.6 s) |
+| A plain answer from the model with no tool (the closing "thank you, goodbye"): 1 turn | 1.6 s | 0.5 s | 3.0 s |
+| A fixed line with no model call (the goodbye): 1 turn | 0 s | 0.5 s | 1.4 s |
+
+The largest cost is the model (2.7 to 6.5 s on a tool turn), then the speech engine's time to its first audio (1.4 to 5.1 s on a tool turn; the cause of the spread was not investigated), then the 0.7 s silence threshold; recognition is 0.1 to 0.4 s. Streaming the reply into speech, a holding phrase while a tool runs, and a smaller model are the levers; none is built, and no model comparison was run. The numbers come from one run of each of two calls, so they show the order of magnitude, not a distribution.
+
+In the first call the closing line "No that's all thank you. Goodbye." was answered by the model, not by the fixed goodbye: the closing rule matches only a whole utterance that is a closing phrase plus small words, and "thank you ... goodbye" after "that's all" is two phrases. The result was polite and the call ended when the patient hung up, but the hang-up did not happen by itself.
 
 ## Limitations of this version
 - Interruptions work as above, but the 300 ms threshold, the phrase list and the echo check were tuned only on synthetic speech. The page's wiring of duck, stop and progress to `playback.js` is checked by reading `app.js`, not by running it in a browser. Playback progress reaches the server every 200 ms, so "heard" can be up to 200 ms stale at the moment of an interruption.
 - No holding phrase and no reply length cap. The 30 s limit reaches the session as an argument from `main.py`; the pass-through itself has no test (the argument is required, so leaving it out is a type error), and a detector test shows a cut utterance reports a length at or over the limit. The silence times (8 s, then 20 s), the closing phrases and the abuse list are fixed in code (A-44) and were checked on typed text, not on real speech: a recogniser that writes "bye" as "buy" would not end the call, and an insult it mishears is not counted.
 - Pronunciation was checked by recognising synthetic speech, not by a person listening; a name from another language gets an English reading.
 - A worker crash ends the call with a message; it is not restarted (R-162 is recorded, not built). A hang-up mid-reply leaves the worker finishing the queued sentences; the next call ignores them (request ids are unique across calls) but waits behind them.
-- One call at a time; a second caller is told the line is busy. Transcripts are not saved.
+- One call at a time; a second caller is told the line is busy. The page does not save a transcript; `transcripts/voice/` holds two recorded calls (below).
 - The browser page is not driven in a real browser by an automated test. `tests/voice/test_web.py` checks the microphone settings in the source, and, when Node is installed, syntax-checks both scripts and runs the capture worklet on a tone to show it emits 16 kHz frames of 512 samples; the microphone, the WebSocket and playback in a browser need a manual run.
 - Real models are tested by hand (`make voice-models-test`): synthesis to recognition round trip, and a whole call over the WebSocket against the real worker with a stub agent. CI uses the fake worker.
 
+## Known limitations: asked for, not built
+These were planned (rows in `docs/EDGE_CASES.md` are still `new`) and are not in this version. None is hidden behind a flag.
+- **Latency work.** The reply is not streamed into speech, there is no holding phrase while a tool runs, no cache warm-up on connect and no cap on reply length, so the first answer is heard only after the whole model reply is ready. The measured per-turn times are in `transcripts/voice/` and below; the 1.5 s target for "first audio" is not met.
+- **Domain rules** (follow-up needs an earlier visit, one upcoming annual physical, no same-day duplicates, date-of-birth limits, minors): not enforced by the API; the catalogue rows BK-02 to BK-38, CX-08 and CX-10 are `new`.
+- **Spoken input**: "half past two", "the twelfth", "nineteen eighty five", a code said as "M as in Mike", a name spelled letter by letter, and nonsense recovery are not handled in the voice layer (rows SI-*, VF-03 to VF-05, IN-02, CL-08). An unparseable date phrase still falls back to the default window.
+- **Database hardening**: extra indexes with per-query plan tests, session ids hashed at rest (A-27), a 0600 database file and the 10,000-appointment benchmark were not done; Part 1's WAL, foreign keys and unique constraints stand.
+- **Claude API upgrades**: no turn-scoped system messages, no Haiku confirmation classifier, no OpenTelemetry tracing, and no Sonnet versus Haiku comparison. The model is the default, `claude-sonnet-5-5`.
+- **Real speech from a person**: every recorded call uses a synthetic patient voice. Recognition of real callers, accents and noise has not been measured, and the demo video is not recorded.
+
 ## Commands
 ```bash
-make voice-models        # once, about 830 MB
+make voice-models        # once, roughly 800 MB (the sizes are not pinned)
 make voice               # http://localhost:8765
 make voice-bench         # the table above
+make voice-transcripts   # LIVE: two recorded calls into transcripts/voice (about 17 model calls, under $0.10)
 make voice-models-test   # real models, manual
 ```

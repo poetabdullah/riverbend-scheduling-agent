@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/poetabdullah/riverbend-scheduling-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/poetabdullah/riverbend-scheduling-agent/actions/workflows/ci.yml)
 
-A patient-facing text assistant for the outpatient scheduling desk of Riverbend General Hospital (a fictional hospital). A patient types what they need ("book a follow-up next week", "cancel my appointment", "do you take Aetna?") and the assistant does it, or says honestly that it cannot and offers a staff handoff. Behind it is a mock scheduling API that enforces every business rule, so the language model can be wrong without a wrong booking being possible. Part 2 of the project adds voice to the same agent core.
+A patient-facing text assistant for the outpatient scheduling desk of Riverbend General Hospital (a fictional hospital). A patient types what they need ("book a follow-up next week", "cancel my appointment", "do you take Aetna?") and the assistant does it, or says honestly that it cannot and offers a staff handoff. Behind it is a mock scheduling API that enforces every business rule, so the language model can be wrong without a wrong booking being possible. The same agent core is also spoken to in a browser (see Voice below).
 
 **Try it in two minutes with no API key:** follow [Setup](#setup), then run `make demo`.
 
@@ -62,7 +62,7 @@ Every rule has a requirement row in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 | Part | What it is | How to use it |
 |---|---|---|
 | **Chat agent** | The assistant itself, in your terminal. Uses a real language model. | `make chat` (needs an API key) |
-| **Voice (early version)** | The same agent by voice in your browser, with speech recognition and synthesis running locally. One turn at a time for now. See [docs/VOICE.md](docs/VOICE.md). | `make voice-models`, then `make voice` (needs an API key) |
+| **Voice (early version)** | The same agent by voice in your browser, with speech recognition and synthesis running locally. You can talk over it, and it handles a goodbye, silence and abuse without the model. See [docs/VOICE.md](docs/VOICE.md). | `make voice-models`, then `make voice` (needs an API key) |
 | **Mock scheduling API** | A FastAPI service over SQLite with all ten scheduling capabilities and every business rule. Interactive docs at `/docs`. | `make run-api` |
 | **Offline demos** | Watch every recorded conversation replay on screen, or try the API by hand with a fixed clock. No key, no cost. | `make demo`, `make demo-api` |
 | **Tests and evals** | Unit, property, contract, agent, conversation-eval, smoke and regression tests, all offline. | `make ci` |
@@ -144,10 +144,10 @@ To start over with an empty database, delete `data/riverbend.db`.
 
 ### 2b. Talk to the agent (voice, early version; needs your API key)
 ```bash
-make voice-models     # once: downloads about 830 MB of speech models, each checked against a pinned hash
-make voice            # then open http://localhost:8765 in Chrome, Edge or Firefox and press Start call
+make voice-models     # once: downloads roughly 800 MB of speech models, each checked against a pinned hash
+make voice            # then open http://localhost:8765 in Chrome, Edge or Firefox (expected to work; no browser is driven by the tests) and press Start call
 ```
-The page asks for the microphone, the assistant greets you, and you speak; it answers aloud. Pause for about 0.7 seconds to end your turn, or switch to **Push to talk** (hold the button or Space) if automatic turn detection misbehaves. Speech recognition and synthesis run on your machine; only the text goes to the model. You can talk over the assistant: it lowers its volume as soon as you speak for about 0.3 s, carries on if you only say "mm-hmm" or "okay", and stops if you say something real. Say "bye" or "that's all" and it says one goodbye and hangs up; stay silent for 8 seconds and it asks if you are still there, and after 20 more it ends the call. What exists and what is measured is in [docs/VOICE.md](docs/VOICE.md).
+The page asks for the microphone, the assistant greets you, and you speak; it answers aloud. Pause for about 0.7 seconds to end your turn, or switch to **Push to talk** (hold the button or Space) if automatic turn detection misbehaves. Speech recognition and synthesis run on your machine; only the text goes to the model. You can talk over the assistant: it lowers its volume as soon as you speak for about 0.3 s, carries on if you only say "mm-hmm" or "okay", and stops if you say something real. Say "bye" or "that's all" and it says one goodbye and hangs up; stay silent for 8 seconds and it asks if you are still there, and after 20 more it ends the call. What exists, what is measured and what is not built is in [docs/VOICE.md](docs/VOICE.md). Two recorded calls (text with timestamps and the latency of every turn, made with a synthetic patient voice) are in [transcripts/voice/](transcripts/voice/). **Demo video:** _link to be added once it is recorded and uploaded (unlisted)._
 ### 3. Use the scheduling API on its own
 ```bash
 make run-api                              # http://127.0.0.1:8000, docs at /docs
