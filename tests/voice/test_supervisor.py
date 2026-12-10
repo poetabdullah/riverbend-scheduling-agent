@@ -146,3 +146,18 @@ def test_a_missing_pronunciation_library_says_how_to_fix_it() -> None:
             await fake_worker("no_espeak").start()
 
     run(scenario)
+
+
+def test_a_worker_still_writing_when_it_is_stopped_exits_by_itself_not_by_being_killed() -> None:
+    """The caller hung up mid-reply: nobody reads the worker's audio any more. A worker blocked on
+    a full pipe cannot finish, so it used to wait out the grace and be killed."""
+
+    async def scenario() -> int | None:
+        worker = fake_worker("flood_on_exit", stop_grace=3.0)  # writes 1 MB once told to stop
+        await worker.start()
+        process = worker._process
+        assert process is not None
+        await worker.stop()
+        return process.returncode
+
+    assert run(scenario) == 0  # a kill after the grace would be -9

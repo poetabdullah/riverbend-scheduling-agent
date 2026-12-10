@@ -70,7 +70,11 @@ def main() -> int:
         turns=TurnConfig(silence_ms=200, min_utterance_ms=64, pre_roll_ms=0, barge_in_ms=96),
         clock=time.perf_counter,
     )
-    return loop.run()
+    code = loop.run()
+    if mode == "flood_on_exit":  # still writing output when the call is over
+        out.write(bytes(1_000_000))
+        out.flush()
+    return code
 
 
 if __name__ == "__main__":
